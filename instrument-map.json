@@ -1,0 +1,390 @@
+{
+  "generatedAt": "2026-11-22T19:21:29.999Z",
+  "port": "Focusrite USB MIDI",
+  "instruments": [
+    {
+      "no": 1,
+      "name": "Bass drum, Disco",
+      "group": "I. Gr. 2",
+      "button": "15",
+      "candidates": [
+        62
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 62,
+        "velocity": 38
+      }
+    },
+    {
+      "no": 2,
+      "name": "Bass drum, Soft",
+      "group": "I. Gr. 1",
+      "button": "15",
+      "candidates": [
+        61
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 61,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 3,
+      "name": "Snare drum, Soft",
+      "group": "I. Gr. 1",
+      "button": "16",
+      "candidates": [
+        40
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 40,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 4,
+      "name": "Snare drum, Disco",
+      "group": "I. Gr. 2",
+      "button": "16",
+      "candidates": [
+        38
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 38,
+        "velocity": 127
+      }
+    },
+    {
+      "no": 5,
+      "name": "Hi-hat closed (stuck)",
+      "group": "I. Gr. 2",
+      "button": "17",
+      "candidates": [
+        42,
+        44
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 42,
+        "velocity": 38
+      }
+    },
+    {
+      "no": 6,
+      "name": "Hi-hat open",
+      "group": "I. Gr. 1",
+      "button": "17",
+      "candidates": [
+        46
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 46,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 7,
+      "name": "Conga high (Bongo Hi)",
+      "group": "I. Gr. 1",
+      "button": "20",
+      "candidates": [
+        50
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 50,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 8,
+      "name": "Conga low (Bongo Lo)",
+      "group": "I. Gr. 2",
+      "button": "20",
+      "candidates": [
+        48
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 48,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 9,
+      "name": "Tom tom high",
+      "group": "I. Gr. 1",
+      "button": "19",
+      "candidates": [
+        45,
+        47
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 45,
+        "velocity": 38
+      }
+    },
+    {
+      "no": 10,
+      "name": "Tom tom low",
+      "group": "I. Gr. 2",
+      "button": "19",
+      "candidates": [
+        41,
+        43
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 41,
+        "velocity": 38
+      }
+    },
+    {
+      "no": 11,
+      "name": "Cymbal ride",
+      "group": "I. Gr. 1",
+      "button": "18",
+      "candidates": [
+        49
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 49,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 12,
+      "name": "Cymbal soft",
+      "group": "I. Gr. 2",
+      "button": "18",
+      "candidates": [
+        51
+      ],
+      "hint": "guess",
+      "skipped": true
+    },
+    {
+      "no": 13,
+      "name": "Crash cymbal",
+      "group": "Effect Sel. (12) → grupa 1",
+      "button": "24 (CRASH CYM)",
+      "alt": "albo Program: 2ND FUNCT. (3) + 13 → I GR.3, potem 30 (lub 18). Jeśli 24 gra Thriller, przełącz Effect Sel.",
+      "candidates": [
+        52
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 52,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 14,
+      "name": "Rimshot",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "32 (lub 20)",
+      "candidates": [
+        37
+      ],
+      "hint": "manual",
+      "skipped": true
+    },
+    {
+      "no": 15,
+      "name": "Handclap",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "31 (lub 19)",
+      "candidates": [
+        39
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 39,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 16,
+      "name": "Trill (SNAR.ROLL)",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "28 (lub 16)",
+      "candidates": [
+        59
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 38,
+        "velocity": 127
+      }
+    },
+    {
+      "no": 17,
+      "name": "Woodblock",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "34 (lub 22)",
+      "candidates": [
+        54,
+        60
+      ],
+      "hint": "manual",
+      "skipped": true
+    },
+    {
+      "no": 18,
+      "name": "Bass drum, Rock",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "27 (lub 15)",
+      "candidates": [
+        36
+      ],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 62,
+        "velocity": 38
+      }
+    },
+    {
+      "no": 19,
+      "name": "Cowbell high",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "33 (lub 21)",
+      "candidates": [
+        58
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 56,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 20,
+      "name": "Cowbell low",
+      "group": "I. Gr. 1",
+      "button": "22",
+      "candidates": [
+        56
+      ],
+      "hint": "manual",
+      "skipped": true
+    },
+    {
+      "no": 21,
+      "name": "Maracas",
+      "group": "Program: 2ND FUNCT. (3) + 13 → I GR.3",
+      "button": "29 (lub 17)",
+      "candidates": [
+        57
+      ],
+      "hint": "manual",
+      "skipped": true
+    },
+    {
+      "no": 22,
+      "name": "Brush",
+      "group": "I. Gr. 2",
+      "button": "21",
+      "candidates": [
+        53
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 53,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 23,
+      "name": "Tambourine",
+      "group": "I. Gr. 1",
+      "button": "21",
+      "candidates": [
+        55
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 55,
+        "velocity": 6
+      }
+    },
+    {
+      "no": 24,
+      "name": "\"Hey\"",
+      "group": "Effect Sel. (12) → grupa 2",
+      "button": "24",
+      "candidates": [
+        63
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 64,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 25,
+      "name": "\"Aha\"",
+      "group": "Effect Sel. (12) → grupa 2",
+      "button": "25",
+      "candidates": [
+        64
+      ],
+      "hint": "manual",
+      "note": {
+        "status": 159,
+        "note": 63,
+        "velocity": 69
+      }
+    },
+    {
+      "no": 26,
+      "name": "Timpani",
+      "group": "2nd Function (3) → Timpani (1)",
+      "button": "15–31",
+      "timpani": true,
+      "notes": [
+        36
+      ]
+    },
+    {
+      "no": 27,
+      "name": "Synthedrum",
+      "group": "Effect Sel. (12) → grupa 2",
+      "button": "26 (SYNTHE DR)",
+      "alt": "albo I. Gr. 2 + 34 (lub 22, SYN.TOM). Jeśli 26 gra Clap, przełącz Effect Sel.",
+      "candidates": [],
+      "hint": "guess",
+      "note": {
+        "status": 159,
+        "note": 65,
+        "velocity": 69
+      }
+    }
+  ]
+}

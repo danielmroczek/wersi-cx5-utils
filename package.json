@@ -1,0 +1,22 @@
+{
+  "name": "wersi-cx5-utils",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Batch MIDI capture from a WERSI Drum Composer CX 5 drum machine",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "cx5-capture": "./capture-rhythms.mjs"
+  },
+  "scripts": {
+    "list": "node capture-rhythms.mjs --list",
+    "probe": "node capture-rhythms.mjs --probe --rhythm 1",
+    "map": "node map-instruments.mjs",
+    "map:checklist": "node map-instruments.mjs --checklist"
+  },
+  "dependencies": {
+    "@julusian/midi": "^3.9.0"
+  }
+}
