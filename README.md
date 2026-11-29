@@ -1,9 +1,25 @@
-# WERSI Drum Composer CX 5 → MIDI archive
+# wersi-cx5-utils
 
-A complete procedure for capturing **all factory rhythms** from the WERSI Drum Composer CX 5 into `.mid` files:
-main pattern, intro, break and ending.
+A collection of scripts/utilities for scraping content out of the **WERSI Drum Composer CX 5**
+and moving it into the digital domain: MIDI (`.mid`), text patterns (`.pat`),
+with multitrack WAV/audio stems planned.
 
-Hardware documentation: [manual.md](https://github.com/danielmroczek/wersi-cx5-manual/raw/main/docs/manual.md)
+The goal is simple: **squeeze as much as possible out of the CX 5** and bring it into
+the digital world — patterns, rhythms, note mappings, and eventually audio.
+
+Companion project with hardware documentation and MIDI protocol details:
+[wersi-cx5-manual](https://github.com/danielmroczek/wersi-cx5-manual).
+
+## Utilities
+
+| Script | Purpose |
+|---|---|
+| [`capture-rhythms.mjs`](capture-rhythms.mjs) | Batch capture of factory rhythms (main, intro, break, ending) from MIDI OUT into `.mid` / `.pat` files |
+| [`map-instruments.mjs`](map-instruments.mjs) | Wizard for mapping the 27 CX 5 percussion sounds to MIDI note numbers (in practice: the mapping was verified by hand; the script is kept for reference) |
+| [`instrument-map.json`](instrument-map.json) / [`instrument-map.md`](instrument-map.md) | The verified CX 5 → MIDI note mapping |
+
+Design goals: no dependency on a DAW, one constant capture procedure, hardware handshake
+details (Program Change, MIDI modes, channels) documented in [wersi-cx5-manual](https://github.com/danielmroczek/wersi-cx5-manual).
 
 ---
 
@@ -39,8 +55,8 @@ as the "ending". With the older software the ending = break + manual STOP.
 
 ```mermaid
 flowchart LR
-    subgraph PC["Komputer (Windows)"]
-        AB["Ableton Live<br/>lub capture-rhythms.mjs"]
+    subgraph PC["Computer (Windows)"]
+        AB["capture-rhythms.mjs"]
     end
     subgraph FR["Focusrite"]
         FO["MIDI OUT"]
@@ -126,7 +142,7 @@ and the clock enabled from the computer.
 Format (chapter 9.7):
 
 ```
-CE 00xxxxxx      ; Program Change, kanał 15, kody 0–63
+CE 00xxxxxx      ; Program Change, channel 15, codes 0–63
 ```
 
 | Code | Effect |
@@ -152,13 +168,12 @@ If the break cannot be triggered over MIDI, there remain two routes:
   deterministic way of automating the break.
 
 > **Rhythm selection over MIDI does not work in `MSYT`** (see 4.5 — verified on hardware).
-> Therefore by default use `--manual-select` (you click the rhythm on the panel, the script only records),
-> and if you also want to automate intro/break/ending — **section 6**, the CX 5 sequencer.
+> Therefore by default use `--manual-select` (you click the rhythm on the panel, the script only records),
 
 ### 4.4 Test protocol (5 minutes, before the actual session)
 
 1. `MSYT`, RX = 15, TX = 16.
-2. Live as master (`Sync` ON on the port output) → `Play`. The CX 5 starts and **returns** note data
+2. Script as clock master (`--probe`) → `Play`. The CX 5 starts and **returns** note data
    → bidirectionality confirmed.
 3. Send PC `0…15` **during playback** — does the rhythm switch?
 4. Send PC `32…63` — note the reaction (group change? break? nothing?).
@@ -193,202 +208,16 @@ but it could not be reproduced — most likely an accidental change on the panel
 
 **Conclusion:** in `MSYT` mode, rhythm selection via Program Change **does not work** on this unit.
 The manual requires the "Rec. Sync. MIDI" mode (`MSY`) for PC, which does not transmit notes — so you cannot
-have both at once. Two routes remain:
+have both at once. What remains:
 
-- **Manual rhythm selection on the panel** + `--manual-select` (the script only records) — section 7.
-- **CX 5 sequencer** — section 6, if you also want to automate intro/break/ending.
+- **Manual rhythm selection on the panel** + `--manual-select` (the script only records) — section 5.
 
 To check when convenient: whether PC works in `MSY` mode (without note transmission) — that would
 confirm that the block is the mode, not the channel. Test: switch to `REC SYNC MIDI`, send
 PC `0`…`7`, watch the rhythm name on the display.
 
 ---
-
-## 5. Variant A — Ableton Live, manually
-
-Recommended as a starting point, in order to **learn the note mapping and verify Program Change**.
-
-### 5.1 MIDI settings in Live
-
-`Preferences → Link / Tempo / MIDI`:
-
-| Port | Track | Remote | Sync |
-|---|---|---|---|
-| Focusrite **Input** | On | On | *(On only if the CX 5 is to be the master)* |
-| Focusrite **Output** | On | On | **On** |
-
-- **Sync** on the output = Live sends clock. With `Sync` on the input, Live waits for clock from the CX 5.
-
-- Live as master: do not enable `Sync` on the input, do not click `EXT`.
-- CX 5 as master (`TRANSM SYNC MIDI`): enable `Sync` on the input and click **EXT**
-  next to the tempo — Live will start only after the CX 5 starts.
-
-### 5.2 The recording track
-
-1. MIDI track: `MIDI From` = Focusrite MIDI In, `Channel` = 16 (the TX channel from the CX 5).
-2. `Monitor` = **In**, arm the track.
-3. **Record Quantization = None** — otherwise you will destroy the groove.
-4. Drop a `Drum Rack` with samples onto the track — you immediately hear what is playing.
-
-### 5.3 Capturing a single rhythm
-
-1. Select the rhythm on the CX 5 (button + `SELECTOR` / `F-RH 1` / `F-RH 2`).
-2. Set the tempo with the `Speed` slider, e.g. 120 BPM — and don't touch it for the rest of the session.
-3. **Intro:** with the rhythm stopped, press `INTRO/BREAK` (23) → in Live `Record` + `Play`
-   → the intro plays 1 bar, then the pattern enters. Record 4 bars.
-4. **Main pattern:** `Stop`, then `Record` + `Play` (without the intro), record 4 bars
-   (the pattern is 2 bars of A/B — 4 bars makes two complete cycles).
-5. **Break:** record, and during bar 1 **briefly** tap `INTRO/BREAK` — the break enters
-   on the next bar. Record 3 bars.
-6. **Ending (V2.2):** record and in bar 1 press `2ND FUNCTION` — the CX 5 plays a break
-   and stops by itself. Record up to the stop.
-7. Stop recording. Next rhythm = a new slot in Session View.
-
-### 5.4 Export to `.mid`
-
-1. Select the clip in Session/Arrangement.
-2. `File → Export MIDI Clip` (or drag the clip to a folder in the browser).
-3. Name the file as in the manual: `05-disco-3.mid` (number from the table + rhythm name).
-
-**Latency:** when monitoring through a Drum Rack, enable `Reduced Latency When Monitoring`
-or correct with `Track Delay`. Recording without monitoring gives cleaner timing.
-
----
-
-## 6. Variant B — CX 5 sequencer (fallback plan)
-
-A backup scenario in which **the computer sends nothing** — it only records.
-The CX 5 sequencer does all the work. Use it when Program Change fails to switch rhythms
-during playback or does not cover F-RH 2.
-
-For each rhythm you build an 8-bar sequence on the panel:
-
-| Bars | Content |
-|---|---|
-| 1–2 | INTRO ×2 |
-| 3–4 | MAIN ×2 |
-| 5–6 | BREAK ×2 |
-| 7–8 | ENDING ×2 (break + auto-stop) |
-
-Then you play it back once and record it. Splitting into sections is trivial — cuts every 2 bars.
-
-**Precondition:** the sequencer is compiled from **programmable (RAM)** rhythms, not directly
-from factory rhythms. That's why you first copy the factory rhythm to a RAM slot with the `COPIER` function.
-This is the only reason this variant has an extra step.
-
-### 6.1 CX 5 preparation (once)
-
-1. MIDI mode: `PAD/MIDI` (2) → `2ND FUNCT.` (3) up to `TRANS INSTR MIDI` → `PAD/MIDI`.
-   The display shows `T`. The CX 5 plays on its **own clock** and transmits notes — the computer does not need to
-   send anything. (We don't use `MSYT`, because there the CX 5 waits for clock from the computer.)
-2. **Tempomat (9)** — a conscious decision:
-   - **OFF** → all rhythms at one tempo from the `Speed` slider. Recommended: sections of 2 bars
-     always the same length, equal clips.
-   - **ON** → every rhythm at its "ideal" tempo (original feel), but every file
-     has a different tempo — write them down in `notes.md`.
-3. **Pitch (8)** — OFF.
-
-### 6.2 Step 1 — copy the factory rhythm to RAM
-
-Once per rhythm. Target slot: button **15** (fixed, so the sequence always points to the same place).
-
-1. Make sure `CART` (7) is **off**.
-2. Select the factory group: `F-RH 1` (5) — upper names, or `F-RH 2` (6) — lower.
-3. Select the rhythm with button `15–22` / `27–34`. If the rhythm is from the lower layer — engage
-   the `SELECTOR` (4).
-4. `2ND FUNCT.` (3) — the LED blinks.
-5. `COPIER` (12) — the display shows `Copy Rhythms`.
-6. Press button **15** (destination location in RAM). Make sure `F-RH 1` (5),
-   `F-RH 2` (6) and `CART` (7) are off — otherwise you will land in the wrong group.
-
-The rhythm, together with its intro and break, now sits in slot 15. The previous content of the slot is erased.
-
-### 6.3 Step 2 — program an 8-bar sequence
-
-**You do this only once** — see 6.6, replacing the rhythm doesn't have to erase the sequence.
-
-1. Leave the factory groups: `F-RH 1` (5) and `F-RH 2` (6) off, `CART` (7) off,
-   `SELECTOR` (4) off. You are in RAM.
-2. `SEQUENCER` (10) — the LED lights up.
-3. `PROGRAM` (1) **twice** — the display shows `Bar 0`.
-4. Select button **15** and press `START/STOP` (35) — the sequencer starts in programming
-   mode and counts bars.
-5. **INTRO (2 bars):** press `INTRO/BREAK` (23), then `SEQUENCER` (10) **twice** —
-   the counter shows 2 bars.
-6. **MAIN (2 bars):** `SEQUENCER` (10) **twice**.
-7. **BREAK (2 bars):** tap `INTRO/BREAK` (23), then `SEQUENCER` (10) **twice**.
-8. **ENDING (2 bars):** tap `INTRO/BREAK` (23), then `SEQUENCER` (10) **twice**.
-9. Finish recording the sequence: `START/STOP` (35) — stop.
-10. Set **play-once**: with the rhythm stopped, press `PROGRAM` (1). The sequence plays once
-    and stops by itself (without this it will loop forever).
-11. Leave programming mode: `SEQUENCER` (10) — the LED goes dark.
-
-If step 5 fails to capture the intro (the sequence records the pattern instead of the intro), do this: stop
-with `START/STOP`, press `INTRO/BREAK` **with the rhythm stopped**, start with `START/STOP`,
-and then `SEQUENCER` ×2.
-
-### 6.4 Step 3 — playback and recording
-
-1. Ableton: MIDI track, `MIDI From` = Focusrite MIDI In, channel = 16 (TX from the CX 5),
-   `Monitor` = **In**, `Record Quantization` = **None**, arm the track.
-2. In Live: `Record`.
-3. On the CX 5: button **15** → `SEQUENCER` (10) → `START/STOP` (35).
-4. The sequence plays 8 bars and stops by itself (play-once).
-5. In Live: `Stop`.
-
-8 bars × 4/4 at 120 BPM = 16 s per rhythm.
-
-### 6.5 Step 4 — cutting into sections
-
-Everything lands in one clip, with boundaries every 2 bars:
-
-| Bars | Section |
-|---|---|
-| 1–2 | INTRO |
-| 3–4 | MAIN |
-| 5–6 | BREAK |
-| 7–8 | ENDING |
-
-In Live: set a 2-bar loop and copy to slots, or `Split` (`Ctrl+E`) on the bar boundaries
-and export each part separately (`01_intro.mid`, `01_main.mid`, …).
-
-### 6.6 Step 5 — the next rhythm
-
-**Quick variant (check this first):** the sequence points to slot 15, so it is enough to replace
-the rhythm in it — just repeat step 6.2 (`COPIER` → **15**). The sequence stays and immediately plays the new
-rhythm. About 6 clicks per rhythm.
-
-**Safe variant (when the quick one doesn't work):** after `COPIER`, clear the sequence and program it from scratch:
-
-1. Button **15**, `SEQUENCER` (10), `PROGRAM` (1) ×2.
-2. Clear: button **12** (`EFFECT SEL / COPIER` in sequence programming mode acts as
-   "clear sequence") — the display returns to `Bar 0`.
-3. Repeat steps 6.3.5–6.3.11.
-
-About 40 clicks per rhythm.
-
-### 6.7 What needs to be confirmed on hardware
-
-- Whether `SEQUENCER` actually captures the `INTRO/BREAK` state per bar (the manual only says
-  *"activate Intro/Break to insert fills"*).
-- Whether the sequence holds a **reference** to slot 15 (the quick variant from 6.6), or copies the rhythm's
-  data at the moment of programming.
-- Whether `TRANS INSTR MIDI` (`T`) also transmits clock (`F8`). If so, you can additionally
-  sync Live in EXT mode and have perfectly aligned bars — check with a MIDI monitor.
-- "ENDING" here is by convention: break + auto-stop. The CX 5 has no separate ending pattern.
-
-### 6.8 Balance of variants
-
-| | Variant B (sequencer) | Variant C (script) |
-|---|---|---|
-| Control from the computer | ❌ | ✅ |
-| Resistance to lack of reaction to Program Change | ✅ | ❌ |
-| Work per rhythm | ~6 or ~40 clicks | 3 questions |
-| Main risk | unknown sequencer behavior | PC / timing |
-
----
-
-## 7. Variant C — Node script (`capture-rhythms.mjs`)
+## 5. Node script (`capture-rhythms.mjs`)
 
 An automaton: it sends the clock itself, selects rhythms via Program Change, records and writes `.mid`
 files with `INTRO / MAIN / BREAK / ENDING` markers. The intro, break and ending still require
@@ -396,7 +225,7 @@ files with `INTRO / MAIN / BREAK / ENDING` markers. The intro, break and ending 
 
 **Requirements:** Node **26+** (uses `import.meta.main`, `Map.groupBy`, top-level await).
 
-### 7.1 Installation
+### 5.1 Installation
 
 ```powershell
 npm install
@@ -405,7 +234,7 @@ npm install
 The only dependency: [`@julusian/midi`](https://www.npmjs.com/package/@julusian/midi)
 (bindings to RtMidi, prebuilds for Windows — no compiler needed).
 
-### 7.2 Ports
+### 5.2 Ports
 
 ```powershell
 node capture-rhythms.mjs --list
@@ -414,20 +243,20 @@ node capture-rhythms.mjs --list
 If the system has one "real" MIDI port (e.g. `Focusrite USB MIDI`), the script picks
 it automatically (skips `Microsoft GS Wavetable Synth`). Otherwise indicate `--in` / `--out-port` manually.
 
-### 7.3 Calibration (MANDATORY first)
+### 5.3 Calibration (MANDATORY first)
 
 ```powershell
 node capture-rhythms.mjs --probe --rhythms 1 --manual-select
 node capture-rhythms.mjs --pc-scan --rhythms 1
 ```
 
-`--probe` records 2 bars and prints `note → hit count`. Compare with the table in section 8.
+`--probe` records 2 bars and prints `note → hit count`. Compare with the table in section 6.
 If the numbers don't match — your CX 5 has a different offset depending on the software version; the raw numbers
 stay in the files, so you lose nothing, you just fix the preset in your Drum Rack.
 
 `--pc-scan` walks through codes `0–63` and shows what each one triggers (section 4.4).
 
-### 7.4 Tempo and rhythm numbering
+### 5.4 Tempo and rhythm numbering
 
 **The number in `--rhythms` is the position in the table from the appendix to the manual**
 (`Appendix Rhythm List and Default Tempos`) — from `1` (Disco 1, RH 1) to `64` (Slow Waltz, RH 2).
@@ -457,7 +286,7 @@ Notes:
 - The time signature of the waltzes (3/4) is **inferred** from the name — the appendix does not give the meter directly.
 - The CX 5's tempo range is approx. **20–233 BPM**.
 
-### 7.5 Capturing a single rhythm (all sections)
+### 5.5 Capturing a single rhythm (all sections)
 
 `--sections` by default includes all four sections, and `--split` is **on by default**,
 so it suffices to give the rhythm number:
@@ -510,7 +339,7 @@ node capture-rhythms.mjs --rhythms 5 --manual-select --no-split   # one .mid wit
 node capture-rhythms.mjs --rhythms 5 --manual-select --sections main --bars 8
 ```
 
-### 7.6 Capturing everything
+### 5.6 Capturing everything
 
 ```powershell
 node capture-rhythms.mjs --out out --manual-select --pat --rhythms 1-64
@@ -529,12 +358,12 @@ Result: `out/01-disco-1-intro.mid`, `…-main.mid`, `…-break.mid`, `…-ending
 each of the 64 rhythms (256 MIDI files).
 
 Before each rhythm the script prints the panel recipe (button, F-RH, SELECTOR) and the tempo.
-The whole list is in section 11.
+The whole list is in section 9.
 
 > **Run it from a real terminal.** When stdin is not a TTY, the script skips the questions
 > and records without waiting — with `intro/break/ending` this will end in empty sections.
 
-### 7.7 Options
+### 5.7 Options
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -566,7 +395,7 @@ node capture-rhythms.mjs --rhythms 52 --pat                   # 5/4, 168 BPM fro
 node capture-rhythms.mjs --rhythms 5 --bpm 96 --pat           # forced 96 BPM
 ```
 
-### 7.8 `.pat` files
+### 5.8 `.pat` files
 
 Format compatible with [drum-patterns](../drum-patterns/README.md) and
 [pat2midi](../pat2midi/README.md): one row = instrument, `x` = hit, `-` = rest,
@@ -603,7 +432,7 @@ deno run --allow-read --allow-write --allow-env --allow-net ..\pat2midi\pat2midi
 
 Verified: `01-disco-1-main.pat` → `pat2midi` → the same set of notes on the same steps.
 
-### 7.9 How it works
+### 5.9 How it works
 
 - **Clock:** `ClockMaster` sends `Start`, then `Clock` (24 PPQN) with drift correction
   (`performance.now()` + `setTimeout`), and finally `Stop`. Timing does not depend on USB jitter.
@@ -614,7 +443,7 @@ Verified: `01-disco-1-main.pat` → `pat2midi` → the same set of notes on the 
 
 ---
 
-## 8. CX 5 note mapping (per the manual)
+## 6. CX 5 note mapping (per the manual)
 
 | Note | Instrument | Note | Instrument |
 |---|---|---|---|
@@ -639,7 +468,7 @@ When playing back in a Drum Rack, make your own preset, not `GM Drums`.
 The CX 5 plays a maximum of **8 instruments simultaneously** — dense patterns may drop hits
 (a limitation of the hardware, not of the recording).
 
-### 8.1 Verifying the mapping — `map-instruments.mjs`
+### 6.1 Verifying the mapping — `map-instruments.mjs`
 
 The table above comes from the manual and is described as **an example**: it has duplicates
 (41/43, 42/44, 45/47, 54/60), the names are mixed up in it (Bongo/Conga, Snare Rock/Disco),
@@ -690,7 +519,7 @@ Crash is easiest to check as a group 1 effect (`Effect Sel.` (12) + button 24), 
 Synthedrum as a group 2 effect (`Effect Sel.` + button 26). `Hey`/`Aha` are also
 group 2 effects (buttons 24/25). Timpani — `2ND FUNCT.` mode + `Timpani` (1).
 
-### 8.2 Sending notes to the CX 5 — bypassing the button groups
+### 6.2 Sending notes to the CX 5 — bypassing the button groups
 
 Instead of selecting group 3 on the panel, you can send a note from the computer. The CX 5 must be
 in **`REC INSTR MIDI`** mode (`R` on the display), and `MIDI RX CHAN` must match
@@ -712,7 +541,7 @@ RX setting: `PAD/MIDI` (2) → `PROGRAM` (1) up to `MIDI RX CHAN` → select the
 
 ---
 
-## 9. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Cause / solution |
 |---|---|
@@ -727,7 +556,7 @@ RX setting: `PAD/MIDI` (2) → `PROGRAM` (1) up to `MIDI RX CHAN` → select the
 
 ---
 
-## 10. Archive structure
+## 8. Archive structure
 
 ```
 out/
@@ -748,12 +577,12 @@ The number distinguishes twin names (1 and 2 are both "Disco 1").
 It is also worth keeping alongside:
 
 - `audio/` — 8 audio tracks from the studio outputs (stems),
-- `instrument-map.json` / `instrument-map.md` — the actual note mapping (section 8.1),
+- `instrument-map.json` / `instrument-map.md` — the actual note mapping (section 6.1),
 - `notes.md` — notes for the session: what didn't match up, which rhythms needed tempo correction.
 
 ---
 
-## 11. Rhythm list (1–64)
+## 9. Rhythm list (1–64)
 
 Source: the appendix `Appendix Rhythm List and Default Tempos` in the manual.
 `--rhythms N` takes the number from the first column. Tempos and time signatures are built into the script.
@@ -833,13 +662,12 @@ A note about RH 2: these are separate variants of the same button, often at a co
 
 ---
 
-## 12. Order of operations (checklist)
+## 10. Order of operations (checklist)
 
 - [ ] Focusrite DINs connected both ways
 - [ ] CX 5: RX = 15, TX = 16, `MSYT` mode
-- [ ] Pitch OFF (the Tempomat may stay — we play from the computer's clock anyway)
-- [ ] Live: `Sync` ON on the port output, Record Quantization = None
+- [ ] Pitch OFF (the Tempomat may stay — we play from the computer's clock anyway)
 - [ ] `--probe` — note mapping verification
-- [ ] `map-instruments.mjs` — the actual mapping (section 8.1)
+- [ ] `map-instruments.mjs` — the actual mapping (section 6.1)
 - [ ] Capture in batches of 8–16 rhythms, with breaks for listening
 - [ ] Backup: audio stems + `notes.md`
