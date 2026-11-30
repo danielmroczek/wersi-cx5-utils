@@ -311,10 +311,10 @@ Run-through (one invocation, four recordings):
 | Step | What the script does | What you do |
 |---|---|---|
 | 1 | prints the recipe for the rhythm | you set up **rhythm 5** as instructed, Enter |
-| 2 | records 2 bars of intro | with the rhythm **stopped** you press `INTRO/BREAK`, Enter |
+| 2 | records 3 bars of intro | with the rhythm **stopped** you press `INTRO/BREAK` — the recording starts itself on the first note |
 | 3 | records 4 bars of the pattern | nothing |
-| 4 | records 2 bars of break | after the start you tap `INTRO/BREAK` in bar 1 |
-| 5 | records 3 bars of ending | after the start you press `2ND FUNCTION` in bar 1 |
+| 4 | records 3 bars of break | after the start you tap `INTRO/BREAK` in bar 1 |
+| 5 | records 4 bars of ending | after the start you press `2ND FUNCTION` in bar 1 |
 
 Result — **a separate file per section, named as in the manual**:
 
@@ -329,8 +329,62 @@ Naming scheme: `<no.>-<name from the manual>-<section>`. Spaces and special char
 `Rock'n'R` → `rock-n-r`, `6/8 March` → `6-8-march`. The leading number distinguishes twin
 names (nos. 1 and 2 are both "Disco 1", in RH 1 and RH 2).
 
-Each file starts at the first hit — the silence from the beginning of the recording (the CX 5's latency
-after the `Start` message) is **trimmed by default**. Disable with: `--no-trim`.
+Each file contains **only its own section's content**. The recording windows are deliberately
+generous, so the script cuts out whatever the CX 5 played around it:
+
+| Section | What lands in the window | What is kept |
+|---|---|---|
+| intro | intro + beginning of MAIN | the intro alone |
+| main | the A/B pattern recorded 2+ times | one repetition of that pattern |
+| break | MAIN + fill + back to MAIN | the fill alone |
+| ending | MAIN + fill + silence after the auto-stop | the fill alone |
+
+Bars are compared on bar boundaries: a bar matching the main pattern (`MAIN` from the same
+run) and an empty bar are dropped. That turns every file into a clean loop of its section.
+The script reports what it cut:
+
+```
+  MAIN: 4 takty -> 2 takty (najkrótsza pętla)
+  INTRO: 3 takty -> 1 takt (z końca: 1 × MAIN)
+  BREAK: 3 takty -> 1 takt (faza +4 kroków, z początku: 1 × MAIN, z końca: 1 × MAIN)
+  ENDING: 4 takty -> 1 takt (z początku: 1 × MAIN)
+```
+
+**Shortest loop.** The script compares consecutive bars (`bar k` with `bar k − p`) and picks
+the smallest `p` that repeats over the whole take. The unit is always whole bars, so a loop
+never shrinks below one bar (16 steps in 4/4). Disco 3 → 1 bar, L-Disco → 2 bars. The rule
+applies to every section: a fill that was recorded twice keeps a single copy. At least two
+repetitions are required — a take that plays once is left alone.
+
+The CX 5 plays a **transition (startup) bar** — a roll/pickup that is not part of the loop but
+can land at the start of a MAIN take. The script skips it: it finds the period over the bars
+that actually repeat, then keeps those and drops the transient. The log shows this as
+`z początku: 1 takt przejście`.
+
+**Bar phase.** After `Stop`/`Start` the CX 5 resumes from wherever it was stopped, so
+consecutive takes begin at an arbitrary point of the bar — `main` and the fills do not share a
+grid (in practice they can differ by a whole beat). Before cutting, the script therefore
+aligns every take with the `MAIN` pattern (comparing bars note by note and step by step) and
+cuts on the CX 5's bar line rather than on the recording window. Without that, the MAIN
+fragment inside the intro/break landed mid-bar and went unrecognised.
+
+**Intro without Enter.** In `SM + TR Instr. MIDI` mode, pressing `INTRO/BREAK` while stopped
+sends the first-beat notes (kick + the rest) immediately, and the following ones wait for the
+MIDI clock. So for `intro` the script does not wait for Enter — it listens right away: the
+first incoming note starts the clock and its time becomes `t = 0` on export. That way the
+intro's first beat is captured (instead of lost) and the take begins at the start of the
+intro. If no note arrives within 20 s the clock is fed anyway (with t = 0 marked at that
+point).
+
+If a section's last bar is truncated (too few bars in the window), the script warns:
+`ostatni takt urwany (nagraj więcej: --bars-break +1)`.
+
+Disable with `--no-slice`. Without a `MAIN` take in the same run (e.g. `--sections intro,break`)
+only silence can be detected, and the script warns about it.
+
+The CX 5's latency after the `Start` message (a few ms) is compensated by default: only an
+offset smaller than a quarter of a grid step is removed, so a section that opens with a rest
+keeps that rest and still loops from bar 1. Disable with `--no-trim`.
 
 Other variants:
 
@@ -371,12 +425,13 @@ The whole list is in section 9.
 | `--bpm` | the rhythm's factory tempo | forced recording tempo (clock sent + `.mid` header) |
 | `--beats-per-bar` | the rhythm's time signature | forced time signature (`3`, `4`, `5`, `6`) |
 | `--bars` | `4` | bars of the main pattern |
-| `--bars-intro` | `2` | bars of the intro |
-| `--bars-break` | `2` | bars of the break |
-| `--bars-ending` | `3` | bars of the ending |
+| `--bars-intro` | `3` | bars of the intro |
+| `--bars-break` | `3` | bars of the break |
+| `--bars-ending` | `4` | bars of the ending |
 | `--sections` | `intro,main,break,ending` | which sections to record |
 | `--no-split` | off | one file per rhythm with markers instead of 4 separate ones |
-| `--no-trim` | off | don't trim the silence before the first hit |
+| `--no-slice` | off | don't cut foreign bars or shorten to the shortest loop |
+| `--no-trim` | off | don't compensate the CX 5 start latency |
 | `--manual-select` | off | you select the rhythm on the panel, not via Program Change |
 | `--gap-ms` | `400` | pause between sections |
 | `--out` | `out` | output directory |

@@ -481,10 +481,10 @@ Przebieg (jedno wywołanie, cztery nagrania):
 | Krok | Co robi skrypt | Co robisz Ty |
 |---|---|---|
 | 1 | podaje przepis na rytm | ustawiasz **rytm 5** wg instrukcji, Enter |
-| 2 | nagrywa 2 takty intra | przy **zatrzymanym** rytmie naciskasz `INTRO/BREAK`, Enter |
+| 2 | nagrywa 3 takty intra | przy **zatrzymanym** rytmie naciskasz `INTRO/BREAK` — nagranie rusza samo po pierwszej nucie |
 | 3 | nagrywa 4 takty patternu | nic |
-| 4 | nagrywa 2 takty breaku | po starcie w 1. takcie stukasz `INTRO/BREAK` |
-| 5 | nagrywa 3 takty zakończenia | po starcie w 1. takcie naciskasz `2ND FUNCTION` |
+| 4 | nagrywa 3 takty breaku | po starcie w 1. takcie stukasz `INTRO/BREAK` |
+| 5 | nagrywa 4 takty zakończenia | po starcie w 1. takcie naciskasz `2ND FUNCTION` |
 
 Wynik — **osobny plik na każdą sekcję, nazwany jak w instrukcji**:
 
@@ -499,8 +499,62 @@ Wzór nazwy: `<nr>-<nazwa z instrukcji>-<sekcja>`. Spacje i znaki specjalne → 
 `Rock'n'R` → `rock-n-r`, `6/8 March` → `6-8-march`. Numer na początku rozróżnia bliźniacze
 nazwy (nr 1 i 2 to oba „Disco 1”, w RH 1 i RH 2).
 
-Każdy plik zaczyna się od pierwszego uderzenia — cisza z początku nagrania (latencja CX 5
-po komunikacie `Start`) jest **przycinana domyślnie**. Wyłączyć: `--no-trim`.
+Każdy plik zawiera **tylko własną treść sekcji**. Okna nagrania są celowo dłuższe, więc
+skrypt wycina z nich to, co CX 5 zdążył zagrać „obok”:
+
+| Sekcja | Co wpada w okno nagrania | Co zostaje |
+|---|---|---|
+| intro | intro + początek MAIN | samo intro |
+| main | pattern A/B nagrany 2+ razy | jedno powtórzenie patternu |
+| break | MAIN + fill + powrót do MAIN | sam fill |
+| ending | MAIN + fill + cisza po auto-stopie | sam fill |
+
+Rozpoznawanie działa na granicach taktów: takt zgodny z patternem głównym (`MAIN` z tego
+samego przebiegu) oraz takt pusty są odrzucane. Dzięki temu każdy plik jest czystą pętlą
+swojej sekcji. Skrypt wypisuje, co uciął:
+
+```
+  MAIN: 4 takty -> 2 takty (najkrótsza pętla)
+  INTRO: 3 takty -> 1 takt (z końca: 1 × MAIN)
+  BREAK: 3 takty -> 1 takt (faza +4 kroków, z początku: 1 × MAIN, z końca: 1 × MAIN)
+  ENDING: 4 takty -> 1 takt (faza +4 kroków, z początku: 1 × MAIN)
+```
+
+**Najkrótsza pętla.** Skrypt porównuje kolejne takty ze sobą (`takt k` z `takt k − p`) i
+wybiera najmniejsze `p`, które powtarza się w całym nagraniu. Jednostką jest zawsze całe takty,
+więc pętla nigdy nie schodzi poniżej jednego taktu (16 kroków w 4/4). Disco 3 → 1 takt,
+L-Disco → 2 takty. Reguła działa w każdej sekcji: jeśli fill nagrał się dwa razy, zostaje jedna
+kopia. Potrzebne są co najmniej dwa powtórzenia — pojedyncze nagranie zostaje bez zmian.
+
+CX 5 gra przy starcie **bar przejściowy** (roll/pickup), który nie jest częścią pętli, ale potrafi
+wypaść na początku nagrania MAIN. Skrypt go pomija: najpierw szuka okresu w ciągu faktycznie
+powtarzanych taktów, a dopiero potem ucina resztę. W logu widać to jako `z początku: 1 takt
+przejście`.
+
+**Intro bez Enteru.** W trybie `SM + TR Instr. MIDI` naciśnięcie `INTRO/BREAK` przy zatrzymanym
+rytmie wysyła od razu nuty pierwszego uderzenia (stopa + reszta), a kolejne czekają na zegar
+MIDI. Dlatego przy `intro` skrypt nie czeka na Enter, tylko **słucha od razu**: pierwsza
+docierająca nuta uruchamia podawanie zegara, a jej czas staje się `t = 0`. Dzięki temu pierwsze
+uderzenie intra jest zapisywane (a nie gubione), a nagranie zaczyna się na początku intra.
+Jeśli w ciągu 20 s nie nadejdzie żadna nuta, skrypt i tak podaje zegar (czas startu odmierza się
+wtedy od zakończenia 20 s).
+
+**Faza taktu.** CX 5 po komunikacie `Stop`/`Start` wznawia grę tam, gdzie został zatrzymany,
+więc kolejne nagrania zaczynają się w dowolnym miejscu taktu — `main` i fille nie mają wspólnej
+siatki (w praktyce potrafią różnić się o całe uderzenie). Dlatego przed cięciem skrypt
+dopasowuje każdy take do patternu `MAIN` (porównanie taktów po nutach i krokach) i tnie na
+granicy taktu CX 5, a nie na granicy okna nagrania. Bez tego „fragment MAIN” w intra/breaku
+wypadał w połowie taktu i nie był rozpoznawany.
+
+Jeśli ostatni takt sekcji wypadnie urwany (za mało taktów w oknie), skrypt ostrzega:
+`ostatni takt urwany (nagraj więcej: --bars-break +1)`.
+
+Wycięcie obcych fragmentów wyłącza `--no-slice`. Bez nagrania `MAIN` w tym samym przebiegu
+(np. `--sections intro,break`) skrypt potrafi rozpoznać tylko ciszę — o czym ostrzega.
+
+Latencja CX 5 po komunikacie `Start` (kilka ms) jest korygowana domyślnie: usuwane jest
+wyłącznie przesunięcie mniejsze od ćwierci kroku siatki, więc sekcja zaczynająca się pauzą
+zachowuje tę pauzę i loopuje się od taktu 1. Wyłączyć: `--no-trim`.
 
 Inne warianty:
 
@@ -541,12 +595,13 @@ Cała lista jest w sekcji 11.
 | `--bpm` | tempo fabryczne rytmu | wymuszone tempo nagrania (wysyłany zegar + nagłówek `.mid`) |
 | `--beats-per-bar` | metrum rytmu | wymuszone metrum (`3`, `4`, `5`, `6`) |
 | `--bars` | `4` | takty patternu głównego |
-| `--bars-intro` | `2` | takty intra |
-| `--bars-break` | `2` | takty breaku |
-| `--bars-ending` | `3` | takty zakończenia |
+| `--bars-intro` | `3` | takty intra |
+| `--bars-break` | `3` | takty breaku |
+| `--bars-ending` | `4` | takty zakończenia |
 | `--sections` | `intro,main,break,ending` | które sekcje nagrywać |
 | `--no-split` | off | jeden plik na rytm z markerami zamiast 4 osobnych |
-| `--no-trim` | off | nie przycinaj ciszy przed pierwszym uderzeniem |
+| `--no-slice` | off | nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli |
+| `--no-trim` | off | nie koryguj latencji startu CX 5 |
 | `--manual-select` | off | rytm wybierasz z panelu, nie Program Change'em |
 | `--gap-ms` | `400` | pauza między sekcjami |
 | `--out` | `out` | katalog wyjściowy |
