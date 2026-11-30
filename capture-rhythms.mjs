@@ -200,6 +200,7 @@ class Recorder {
   #events = [];
   #active = false;
   #startedAt = 0;
+  #firstNoteResolve = null;
 
   constructor(input) {
     input.on('message', (_deltaTime, message) => {
@@ -215,18 +216,62 @@ class Recorder {
         note: data1,
         velocity: isOn ? data2 : 0,
       });
+      if (isOn && this.#firstNoteResolve) {
+        const resolve = this.#firstNoteResolve;
+        this.#firstNoteResolve = null;
+        resolve();
+      }
     });
   }
 
-  async record(clock, seconds, name) {
+  /**
+   * Record `seconds` of notes from the CX 5.
+   *
+   * Normal sections run on the clock fed from the first moment: `clock.start()` is sent
+   * and the CX 5 starts on the downbeat. An interaction section entered from a *stopped*
+   * state (the intro) is different: pressing `INTRO/BREAK` fires the first notes over MIDI
+   * *before* any clock is sent, then the machine waits for it. With `startOnFirstNote` the
+   * recorder listens first and only starts the clock at that first note, so the downbeat is
+   * captured and anchored at t = 0 instead of being lost.
+   */
+  async record(clock, seconds, name, { startOnFirstNote = false, waitSec = 20 } = {}) {
     this.#events = [];
     this.#startedAt = performance.now();
     this.#active = true;
-    clock.start();
-    await delay(seconds * 1000);
-    clock.stop();
-    this.#active = false;
-    return { name, events: this.#events, durationSec: seconds };
+
+    const firstNote =
+      startOnFirstNote &&
+      new Promise((resolve) => {
+        this.#firstNoteResolve = resolve;
+      });
+
+    try {
+      if (startOnFirstNote) {
+        console.log('    ...czekam na pierwszą nutę (naciśnij INTRO/BREAK — nagranie ruszy samo)...');
+        await Promise.race([firstNote, delay(waitSec * 1000)]);
+      }
+      clock.start();
+      await delay(seconds * 1000);
+      clock.stop();
+    } finally {
+      this.#active = false;
+      this.#firstNoteResolve = null;
+    }
+
+    let events = this.#events;
+    if (startOnFirstNote) {
+      // Anchor t = 0 at the first note (the intro downbeat).
+      const first = events.find((event) => event.velocity > 0);
+      if (first) {
+        const shift = first.t;
+        events = events
+          .map((event) => ({ ...event, t: Math.max(0, event.t - shift) }))
+          .filter((event) => event.t >= 0);
+      }
+    }
+    // A take started on its own first note is already aligned to its bar 1, so slicing
+    // must not apply the MAIN-based phase shift to it.
+    return { name, events, durationSec: seconds, selfAligned: startOnFirstNote };
   }
 }
 
@@ -271,6 +316,21 @@ const metaEvent = (type, payload) => [0xff, type, ...vlq(payload.length), ...pay
 const utf8 = (text) => [...Buffer.from(text, 'utf8')];
 const u32 = (n) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
 
+/**
+ * Offset to subtract from a take so the section keeps its bar phase.
+ *
+ * The CX 5 answers Start after a few milliseconds. Removing only that sub-step offset —
+ * instead of the distance to the first hit — keeps a section that opens with a rest on
+ * the grid, so the exported file loops from bar 1 rather than from its first note.
+ */
+function startLatency(pairs, stepsPerBeat = MATCH_STEPS_PER_BEAT) {
+  if (pairs.length === 0) return 0;
+  const stepTicks = OUT_PPQN / stepsPerBeat;
+  const first = Math.min(...pairs.map((pair) => pair.start));
+  const offset = first % stepTicks;
+  return offset <= stepTicks / 4 ? offset : 0;
+}
+
 /** Build a format-0 SMF with one sequence of marked sections. */
 function buildMidiFile(sections, { bpm, beatsPerBar, gapBars = 1, name = 'rhythm', trim = true }) {
   const ticksPerBar = beatsPerBar * OUT_PPQN;
@@ -284,9 +344,8 @@ function buildMidiFile(sections, { bpm, beatsPerBar, gapBars = 1, name = 'rhythm
   for (const take of sections) {
     events.push({ tick: cursor, order: 0, bytes: metaEvent(0x06, utf8(take.name)) });
     const pairs = notePairs(take, bpm);
-    // The CX 5 answers Start with a few ms of latency; drop that lead-in so the
-    // pattern begins on beat 1 of the exported file.
-    const lead = trim && pairs.length > 0 ? Math.min(...pairs.map((p) => p.start)) : 0;
+    // Drop the CX 5 start latency so the pattern begins on beat 1 of the exported file.
+    const lead = trim ? startLatency(pairs) : 0;
     for (const p of pairs) {
       const start = p.start - lead;
       events.push({ tick: cursor + start, order: 2, bytes: [0x90 | p.ch, p.note, p.velocity] });
@@ -407,6 +466,301 @@ function buildPat(take, { bpm, beatsPerBar, stepsPerBeat = 4, accentVelocity = 1
   return `${lines.join('\n')}\n`;
 }
 
+// ---------------------------------------------------------------- section slicing
+
+/**
+ * Grid used to compare bars. Independent of `--pat-steps`: matching is always done on
+ * sixteenths, because that is where the CX 5 puts its hits.
+ */
+const MATCH_STEPS_PER_BEAT = 4;
+
+const stepSeconds = (bpm) => 60 / bpm / MATCH_STEPS_PER_BEAT;
+
+/** Onsets of a take quantised to the sixteenth grid, as `{ note, step }`. */
+function stepOnsets(take, bpm) {
+  const stepTicks = OUT_PPQN / MATCH_STEPS_PER_BEAT;
+  return notePairs(take, bpm).map((pair) => ({
+    note: pair.note,
+    step: Math.round(pair.start / stepTicks),
+  }));
+}
+
+const takeSteps = (take, bpm) => Math.max(1, Math.round(take.durationSec / stepSeconds(bpm)));
+
+/** Onsets of `steps` from `phase`, bucketed per bar as `${note}:${step}` keys. */
+function barOnsets(onsets, steps, phase, stepsPerBar) {
+  const bars = [];
+  for (let start = phase; start < steps; start += stepsPerBar) {
+    const bar = new Set();
+    for (const { note, step } of onsets) {
+      if (step >= start && step < start + stepsPerBar) bar.add(`${note}:${step - start}`);
+    }
+    // The last bar is short when the recording stops before a whole bar was captured.
+    bars.push({ onsets: bar, length: Math.min(stepsPerBar, steps - start) });
+  }
+  return bars;
+}
+
+/**
+ * Similarity between a recorded bar and a main-pattern bar (Jaccard-like).
+ *
+ * An onset scores 1 when it sits on the same note and step as the reference and 0.5 when
+ * it is one step away, which absorbs the occasional quantisation jitter between takes.
+ * `limit` trims the reference to the part of the bar that was actually recorded.
+ */
+function barSimilarity(bar, reference, stepsPerBar, limit = stepsPerBar) {
+  let common = 0;
+  let expected = 0;
+  for (const key of reference) {
+    const [note, step] = key.split(':').map(Number);
+    if (step >= limit) continue;
+    expected += 1;
+    if (bar.has(key)) common += 1;
+    else if (bar.has(`${note}:${(step - 1 + stepsPerBar) % stepsPerBar}`)) common += 0.5;
+    else if (bar.has(`${note}:${(step + 1) % stepsPerBar}`)) common += 0.5;
+  }
+  return common / (expected + bar.size - common || 1);
+}
+
+const MAIN_BAR_SIMILARITY = 0.85;
+
+/** Best similarity of `bar` to any bar of the main pattern. */
+function bestBarMatch(bar, length, mainBars, stepsPerBar) {
+  let best = 0;
+  for (const reference of mainBars) {
+    best = Math.max(best, barSimilarity(bar, reference, stepsPerBar, length));
+  }
+  return best;
+}
+
+/**
+ * Where the CX 5's bar line sits inside a take.
+ *
+ * The CX 5 resumes playback from wherever it was stopped, so a take can start at any step
+ * of a bar — `main` and the fills do not share a phase. The offset whose bars reproduce the
+ * main pattern best is the bar line: a take that is one step off matches no main bar
+ * cleanly, while the right offset matches at least one whole bar. Ties go to the smaller
+ * sum of matches, then to the offset nearest to MAIN's own grid.
+ *
+ * When no offset finds a convincing main bar (a fill recorded without any main before it),
+ * the take is left on its own grid.
+ */
+function detectPhase(onsets, steps, mainBars, stepsPerBar) {
+  let best = { phase: 0, max: 0, sum: -1 };
+  for (let phase = 0; phase < stepsPerBar; phase += 1) {
+    if (steps - phase < stepsPerBar) continue;
+    let sum = 0;
+    let max = 0;
+    for (const { onsets: bar, length } of barOnsets(onsets, steps, phase, stepsPerBar)) {
+      // A bar cut to a few steps says nothing about the phase.
+      if (bar.size === 0 || length < stepsPerBar / 2) continue;
+      const match = bestBarMatch(bar, length, mainBars, stepsPerBar);
+      sum += match;
+      max = Math.max(max, match);
+    }
+    const better =
+      max > best.max + 1e-9 ||
+      (Math.abs(max - best.max) <= 1e-9 && sum > best.sum + 1e-9) ||
+      (Math.abs(max - best.max) <= 1e-9 &&
+        Math.abs(sum - best.sum) <= 1e-9 &&
+        phase < best.phase);
+    if (better) best = { phase, max, sum };
+  }
+  return best.max >= MAIN_BAR_SIMILARITY ? best.phase : 0;
+}
+
+/** True when every onset of `bar` exists in `container` (±1 step). */
+function containsBar(container, bar, stepsPerBar) {
+  for (const key of bar) {
+    const [note, step] = key.split(':').map(Number);
+    const hit = [-1, 0, 1].some((offset) =>
+      container.has(`${note}:${(step + offset + stepsPerBar) % stepsPerBar}`),
+    );
+    if (!hit) return false;
+  }
+  return true;
+}
+
+/**
+ * Label every bar of a take.
+ *
+ * - `main`  — reproduces one of the main-pattern bars. The CX 5 keeps playing main until
+ *             the fill starts and drops back into it once the fill ends, so intro tails,
+ *             break heads and ending tails are all main bars.
+ * - `empty` — no onsets at all (silence after the auto-stop).
+ * - `own`   — the section's actual content.
+ *
+ * A bar where the CX 5 switches back to main holds only the first few hits of main, so a
+ * near-empty bar whose onsets are all inside a main bar also counts as `main`.
+ */
+function classifyBars(bars, mainBars, stepsPerBar) {
+  const mainSize = mainBars.reduce((max, bar) => Math.max(max, bar.size), 0);
+
+  return bars.map(({ onsets: bar, length }) => {
+    if (bar.size === 0) return 'empty';
+    if (bestBarMatch(bar, length, mainBars, stepsPerBar) >= MAIN_BAR_SIMILARITY) return 'main';
+    const restart =
+      mainSize > 0 &&
+      bar.size <= mainSize * 0.25 &&
+      mainBars.some((reference) => containsBar(reference, bar, stepsPerBar));
+    return restart ? 'main' : 'own';
+  });
+}
+
+const SLICE_RULES = {
+  intro: { leading: false, trailing: true },
+  main: { leading: false, trailing: false },
+  break: { leading: true, trailing: true },
+  ending: { leading: true, trailing: true },
+};
+
+function barWord(count) {
+  if (count === 1) return '1 takt';
+  const last = count % 10;
+  const lastTwo = count % 100;
+  const few = last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14);
+  return `${count} ${few ? 'takty' : 'taktów'}`;
+}
+
+function describeBars(kinds) {
+  const labels = { main: 'MAIN', empty: 'cisza' };
+  const counts = new Map();
+  for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return [...counts].map(([kind, count]) => `${count} × ${labels[kind] ?? kind}`).join(' + ');
+}
+
+/**
+ * Shortest repeating unit of a run of bars, in bars (0 = no repetition found).
+ *
+ * A pattern repeats every bar or two, so bar `k` should equal bar `k - period`. The CX 5
+ * often plays a one-shot *startup* bar when it begins (a roll / pickup) that is not part
+ * of the loop, so detection first skips any leading bars that never repeat, then finds the
+ * smallest period that holds over the remaining steady run. The unit is always a whole bar,
+ * so a pattern is never cut below one bar, and the loop must repeat at least twice to be
+ * trusted.
+ */
+function detectLoopPeriod(bars, stepsPerBar) {
+  // Drop any leading transient bars, then find the smallest period over the steady run.
+  for (let start = 0; start < bars.length; start += 1) {
+    const run = bars.slice(start).filter((bar) => bar.length === stepsPerBar);
+    if (run.length < 2) break;
+    for (let period = 1; period <= Math.floor(run.length / 2); period += 1) {
+      let repeats = true;
+      for (let index = period; index < run.length && repeats; index += 1) {
+        repeats =
+          barSimilarity(run[index].onsets, run[index - period].onsets, stepsPerBar) >=
+          MAIN_BAR_SIMILARITY;
+      }
+      if (repeats) return { period, start };
+    }
+  }
+  return 0;
+}
+
+/** Cut `take` to `[start, end)` seconds, preserving the phase of the kept part. */
+function cutTake(take, start, end, margin = 0) {
+  return {
+    ...take,
+    durationSec: end - start,
+    events: take.events
+      .filter((event) => event.t >= start - margin && event.t < end)
+      .map((event) => ({ ...event, t: event.t - start })),
+  };
+}
+
+/**
+ * Keep only each section's own content.
+ *
+ * The fixed recording windows are deliberately generous, so every take carries extra
+ * material: the intro ends with the first bar of main, the break starts with main before
+ * the fill, and the ending is main + fill + silence. Cutting those bars off makes each
+ * file a clean loop of its own section.
+ *
+ * Every take is first aligned to the CX 5's bar grid via MAIN, because the machine resumes
+ * playback where it was stopped: a fill recorded after a stop can start on any step of a
+ * bar, up to a whole beat away from MAIN's grid.
+ *
+ * MAIN doubles as the reference pattern and is itself shortened to its shortest repeating
+ * unit (never less than one bar); without it only silent bars can be detected.
+ */
+function sliceSections(sections, options) {
+  const { bpm, beatsPerBar } = options;
+  const stepsPerBar = beatsPerBar * MATCH_STEPS_PER_BEAT;
+  const stepSec = stepSeconds(bpm);
+  const mainTake = sections.find((take) => take.name === 'MAIN');
+  const mainBars = mainTake
+    ? barOnsets(stepOnsets(mainTake, bpm), takeSteps(mainTake, bpm), 0, stepsPerBar).map(
+        (bar) => bar.onsets,
+      )
+    : [];
+  if (mainBars.length === 0 && sections.some((take) => take.name !== 'MAIN')) {
+    console.warn('  (brak nagrania MAIN — nie rozpoznam fragmentów patternu głównego)');
+  }
+
+  return sections.map((take) => {
+    const onsets = stepOnsets(take, bpm);
+    const steps = takeSteps(take, bpm);
+    const bars = barOnsets(onsets, steps, 0, stepsPerBar);
+
+    if (take.name === 'MAIN') {
+      const loop = detectLoopPeriod(bars, stepsPerBar);
+      if (!loop) return take;
+      const { period, start } = loop;
+      if (period >= bars.length - start) return take;
+      const from = start * stepsPerBar * stepSec;
+      const note = start > 0 ? `, z początku: ${barWord(start)} przejście` : '';
+      console.log(
+        `  MAIN: ${barWord(bars.length)} -> ${barWord(period)} (najkrótsza pętla${note})`,
+      );
+      return cutTake(take, from, (start + period) * stepsPerBar * stepSec, stepSec / 4);
+    }
+
+    const rule = SLICE_RULES[take.name.toLowerCase()] ?? { leading: false, trailing: false };
+    if (!rule.leading && !rule.trailing) return take;
+
+    // A self-aligned take (the intro, started on its own first note) is already on its own
+    // bar 1 — apply no MAIN-based phase shift to it.
+    const phase =
+      take.selfAligned || mainBars.length === 0 ? 0 : detectPhase(onsets, steps, mainBars, stepsPerBar);
+    const phased = barOnsets(onsets, steps, phase, stepsPerBar);
+    const kinds = classifyBars(phased, mainBars, stepsPerBar);
+    const removable = (kind) => kind === 'empty' || (mainBars.length > 0 && kind === 'main');
+    let from = 0;
+    let to = kinds.length;
+    if (rule.leading) while (from < to && removable(kinds[from])) from += 1;
+    if (rule.trailing) while (to > from && removable(kinds[to - 1])) to -= 1;
+    if (to <= from) {
+      console.warn(`  ${take.name}: nie znaleziono własnej treści — zostawiam bez zmian`);
+      return take;
+    }
+
+    // A section recorded over several loops collapses to a single one.
+    const run = phased.slice(from, to);
+    const loop = detectLoopPeriod(run, stepsPerBar);
+    const loopStart = loop ? loop.start : 0;
+    const period = loop ? loop.period : run.length;
+    const kept = period >= run.length - loopStart ? run.length : period;
+    if (phase === 0 && from === 0 && kept === kinds.length) return take;
+
+    const changes = [];
+    if (phase > 0) changes.push(`faza +${phase} kroków`);
+    if (from > 0) changes.push(`z początku: ${describeBars(kinds.slice(0, from))}`);
+    if (to < kinds.length) changes.push(`z końca: ${describeBars(kinds.slice(to))}`);
+    if (kept < run.length) changes.push(`najkrótsza pętla z ${barWord(run.length)}`);
+    console.log(`  ${take.name}: ${barWord(kinds.length)} -> ${barWord(kept)} (${changes.join(', ')})`);
+    if (phase + to * stepsPerBar > steps) {
+      console.warn(
+        `  ${take.name}: ostatni takt urwany (nagraj więcej: --bars-${take.name.toLowerCase()} +1)`,
+      );
+    }
+
+    const start = (phase + (from + loopStart) * stepsPerBar) * stepSec;
+    const end = Math.min(start + kept * stepsPerBar * stepSec, take.durationSec);
+    // Quarter-step slack so a hit sitting on the cut still lands on step 0, not before it.
+    return cutTake(take, start, end, stepSec / 4);
+  });
+}
+
 // ---------------------------------------------------------------------- prompting
 
 let rl = null;
@@ -515,8 +869,12 @@ async function recordRhythm(ctx, number) {
   for (const section of options.sections) {
     switch (section) {
       case 'intro':
-        await ask('  [INTRO] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie, potem Enter...');
-        sections.push(await recorder.record(clock, barSec * options.barsIntro, 'INTRO'));
+        console.log('  [INTRO] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie — nagranie ruszy po pierwszej nucie.');
+        sections.push(
+          await recorder.record(clock, barSec * options.barsIntro, 'INTRO', {
+            startOnFirstNote: true,
+          }),
+        );
         break;
       case 'main':
         sections.push(await recorder.record(clock, barSec * options.bars, 'MAIN'));
@@ -535,12 +893,14 @@ async function recordRhythm(ctx, number) {
 
   if (sections.length === 0) return;
 
+  const sliced = options.slice ? sliceSections(sections, { bpm, beatsPerBar: beats }) : sections;
+
   await mkdir(options.outDir, { recursive: true });
   const writeOptions = { bpm, beatsPerBar: beats };
 
   if (options.split) {
     const written = [];
-    for (const take of sections) {
+    for (const take of sliced) {
       const file = `${base}-${take.name.toLowerCase()}`;
       await writeFile(
         join(options.outDir, `${file}.mid`),
@@ -551,8 +911,12 @@ async function recordRhythm(ctx, number) {
     console.log(`  MIDI ${bpm} BPM: ${written.join(', ')}`);
   } else {
     const path = join(options.outDir, `${base}.mid`);
-    await writeFile(path, buildMidiFile(sections, { ...writeOptions, name: base, trim: options.trim }));
-    const hits = sections.reduce((sum, take) => sum + take.events.filter((e) => e.velocity > 0).length, 0);
+    const midi = buildMidiFile(sliced, { ...writeOptions, name: base, trim: options.trim });
+    await writeFile(path, midi);
+    const hits = sliced.reduce(
+      (sum, take) => sum + take.events.filter((e) => e.velocity > 0).length,
+      0,
+    );
     console.log(`  ${base}.mid (${hits} uderzeń, ${bpm} BPM)`);
   }
 
@@ -565,7 +929,7 @@ async function recordRhythm(ctx, number) {
       gm: options.patGm,
     };
     const written = [];
-    for (const take of sections) {
+    for (const take of sliced) {
       const file = `${base}-${take.name.toLowerCase()}`;
       await writeFile(join(options.outDir, `${file}.pat`), buildPat(take, patOptions));
       written.push(`${file}.pat`);
@@ -670,12 +1034,13 @@ Użycie: node capture-rhythms.mjs [opcje]
   --bpm <liczba>        wymuś tempo (domyślnie: fabryczne tempo rytmu)
   --beats-per-bar <n>   wymuś metrum (domyślnie: z tabeli rytmów)
   --bars <n>            takty patternu głównego (domyślnie 4)
-  --bars-intro <n>      takty intra (domyślnie 2)
-  --bars-break <n>      takty breaku (domyślnie 2)
-  --bars-ending <n>     takty zakończenia (domyślnie 3)
+  --bars-intro <n>      takty intra (domyślnie 3)
+  --bars-break <n>      takty breaku (domyślnie 3)
+  --bars-ending <n>     takty zakończenia (domyślnie 4)
   --sections <lista>    intro,main,break,ending
   --no-split            jeden plik na rytm (domyślnie osobny na sekcję)
-  --no-trim             nie usuwaj ciszy przed pierwszym uderzeniem
+  --no-trim             nie usuwaj latencji startu CX 5
+  --no-slice            nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli
   --manual-select       wybieraj rytmy na panelu zamiast Program Change
   --gap-ms <n>          pauza między sekcjami w ms (domyślnie 400)
   --pc-channel <1-16>   kanał Program Change (domyślnie 15 wg instrukcji)
@@ -698,13 +1063,15 @@ const CLI_OPTIONS = {
   bpm: { type: 'string' },
   'beats-per-bar': { type: 'string' },
   bars: { type: 'string', default: '4' },
-  'bars-intro': { type: 'string', default: '2' },
-  'bars-break': { type: 'string', default: '2' },
-  'bars-ending': { type: 'string', default: '3' },
+  'bars-intro': { type: 'string', default: '3' },
+  'bars-break': { type: 'string', default: '3' },
+  'bars-ending': { type: 'string', default: '4' },
   sections: { type: 'string', default: 'intro,main,break,ending' },
   'no-split': { type: 'boolean', default: false },
   trim: { type: 'boolean', default: true },
   'no-trim': { type: 'boolean', default: false },
+  slice: { type: 'boolean', default: true },
+  'no-slice': { type: 'boolean', default: false },
   'manual-select': { type: 'boolean', default: false },
   'gap-ms': { type: 'string', default: '400' },
   'pc-channel': { type: 'string', default: String(PC_CHANNEL) },
@@ -768,6 +1135,7 @@ async function main() {
     gapMs: Number(values['gap-ms']),
     pcChannel: Number(values['pc-channel']) - 1,
     trim: values.trim && !values['no-trim'],
+    slice: values.slice && !values['no-slice'],
     pat: values.pat,
     patGm: !values['pat-raw'],
     patSteps: Number(values['pat-steps']),
@@ -842,6 +1210,7 @@ export {
   rhythmByNumber,
   rhythmRecipe,
   safeName,
+  sliceSections,
 };
 
 
