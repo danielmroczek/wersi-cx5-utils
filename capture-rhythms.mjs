@@ -866,27 +866,49 @@ async function recordRhythm(ctx, number) {
   const barSec = 60 / bpm * beats;
   const sections = [];
 
+  // Each section is wrapped so the user can retry it (R) if they tapped something wrong.
   for (const section of options.sections) {
-    switch (section) {
-      case 'intro':
-        console.log('  [INTRO] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie — nagranie ruszy po pierwszej nucie.');
-        sections.push(
-          await recorder.record(clock, barSec * options.barsIntro, 'INTRO', {
-            startOnFirstNote: true,
-          }),
-        );
+    const label = section.toUpperCase();
+    while (true) {
+      switch (section) {
+        case 'intro':
+          console.log(`  [${label}] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie — nagranie ruszy po pierwszej nucie.`);
+          sections.push(
+            await recorder.record(clock, barSec * options.barsIntro, label, {
+              startOnFirstNote: true,
+            }),
+          );
+          break;
+        case 'main':
+          console.log(`  [${label}] Nagrywam ${barWord(options.bars)}...`);
+          sections.push(await recorder.record(clock, barSec * options.bars, label));
+          break;
+        case 'break':
+          await ask(`  [${label}] Enter = start; w 1. takcie stuknij INTRO/BREAK...`);
+          sections.push(await recorder.record(clock, barSec * options.barsBreak, label));
+          break;
+        case 'ending':
+          await ask(`  [${label}] Enter = start; w 1. takcie naciśnij 2ND FUNCTION...`);
+          sections.push(await recorder.record(clock, barSec * options.barsEnding, label));
+          break;
+      }
+      // The just-recorded take is the last element.
+      const reply = options.retry
+        ? await ask(
+            `  [${label}] Nagrano (${sections[sections.length - 1].events.length || 0} zdarzeń). Enter = OK, R = powtórz, S = zakończ mijając ten fragment? `,
+          )
+        : '';
+      if (/^s/i.test(reply)) {
+        sections.pop();
+        console.log(`  Pomijam ${label}.`);
         break;
-      case 'main':
-        sections.push(await recorder.record(clock, barSec * options.bars, 'MAIN'));
-        break;
-      case 'break':
-        await ask('  [BREAK] Enter = start; w 1. takcie stuknij INTRO/BREAK...');
-        sections.push(await recorder.record(clock, barSec * options.barsBreak, 'BREAK'));
-        break;
-      case 'ending':
-        await ask('  [ENDING] Enter = start; w 1. takcie naciśnij 2ND FUNCTION...');
-        sections.push(await recorder.record(clock, barSec * options.barsEnding, 'ENDING'));
-        break;
+      }
+      if (/^r/i.test(reply)) {
+        sections.pop();
+        console.log(`  R — powtarzam ${label}.`);
+        continue;
+      }
+      break;
     }
     await delay(options.gapMs);
   }
@@ -1041,6 +1063,7 @@ Użycie: node capture-rhythms.mjs [opcje]
   --no-split            jeden plik na rytm (domyślnie osobny na sekcję)
   --no-trim             nie usuwaj latencji startu CX 5
   --no-slice            nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli
+  --no-retry            nie pytaj po każdej sekcji o akceptację (R = powtórz, S = pomiń)
   --manual-select       wybieraj rytmy na panelu zamiast Program Change
   --gap-ms <n>          pauza między sekcjami w ms (domyślnie 400)
   --pc-channel <1-16>   kanał Program Change (domyślnie 15 wg instrukcji)
@@ -1072,6 +1095,8 @@ const CLI_OPTIONS = {
   'no-trim': { type: 'boolean', default: false },
   slice: { type: 'boolean', default: true },
   'no-slice': { type: 'boolean', default: false },
+  retry: { type: 'boolean', default: true },
+  'no-retry': { type: 'boolean', default: false },
   'manual-select': { type: 'boolean', default: false },
   'gap-ms': { type: 'string', default: '400' },
   'pc-channel': { type: 'string', default: String(PC_CHANNEL) },
@@ -1136,6 +1161,7 @@ async function main() {
     pcChannel: Number(values['pc-channel']) - 1,
     trim: values.trim && !values['no-trim'],
     slice: values.slice && !values['no-slice'],
+    retry: values.retry && !values['no-retry'],
     pat: values.pat,
     patGm: !values['pat-raw'],
     patSteps: Number(values['pat-steps']),
