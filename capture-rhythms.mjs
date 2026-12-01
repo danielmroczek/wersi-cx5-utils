@@ -18,6 +18,7 @@ import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { Input, Output } from '@julusian/midi';
+import naudiodon from 'naudiodon2';
 
 const PPQN = 24; // CX 5 follows standard 24 pulses per quarter note
 const OUT_PPQN = 480; // resolution of the written .mid files
@@ -25,7 +26,9 @@ const PC_CHANNEL = 15; // 1-based default, per manual: Program Change on MIDI ch
 const SOFTWARE_PORT = /microsoft gs wavetable|microsoft midi mapper|midi mapper/i;
 const SECTIONS = ['intro', 'main', 'break', 'ending'];
 const INTERACTIVE = process.stdin.isTTY === true;
-
+const AUDIO_RATE = 48000; // Hz, capture & WAV
+const AUDIO_CHANNELS = 8; // Focusrite exposes its input strip as 8 channels
+const AUDIO_DEFAULT_LR = [4, 5]; // zero-based focusrite inputs 5 & 6 (L/R)
 const delay = (ms) => sleep(ms);
 
 // ------------------------------------------------------------------ rhythm list
@@ -298,6 +301,189 @@ function notePairs(take, bpm) {
     pairs.push({ ...started, end: limit });
   }
   return pairs;
+}
+
+// ----------------------------------------------------------------- Audio recording
+
+const { AudioIO, SampleFormat16Bit } = naudiodon;
+
+/** Pick the Focusrite input device id from the naudiodon device list. */
+function findFocusriteInput() {
+  const matches = naudiodon
+    .getDevices()
+    .filter((d) => /focusrite/i.test(d.name) && d.maxInputChannels >= 8);
+  return matches[0] ?? null;
+}
+
+/**
+ * A stereo WAV (PCM 16-bit) written from 8-channel Focusrite captures, keeping only the
+ * L/R channels (the drums on Focusrite inputs 5/6).
+ */
+function writeStereoWav(pcm16le, sampleRate = AUDIO_RATE) {
+  const dataSize = pcm16le.length;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); // fmt chunk size
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(2, 22); // channels (stereo L/R)
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2 * 2, 28); // byte rate
+  buf.writeUInt16LE(2 * 2, 32); // block align
+  buf.writeUInt16LE(16, 34); // bits per sample
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataSize, 40);
+  pcm16le.copy(buf, 44);
+  return buf;
+}
+
+class AudioRecorder {
+  #chunks = [];
+  #stream = null;
+  #deviceId;
+  #rate;
+  #lr;
+
+  constructor({ deviceId, rate = AUDIO_RATE, lr = AUDIO_DEFAULT_LR }) {
+    this.#deviceId = deviceId;
+    this.#rate = rate;
+    this.#lr = lr;
+  }
+
+  get deviceId() {
+    if (this.#deviceId !== undefined) return this.#deviceId;
+    const dev = findFocusriteInput();
+    if (!dev) throw new Error('Nie znaleziono wejścia Focusrite (min. 8 kanałów).');
+    return dev.id;
+  }
+
+  /**
+   * Short calibration capture to find the two most energetic input channels, used when
+   * `lr` was not specified. The drums are usually on a single Focusrite input that a user
+   * may have wired differently from the default 5/6.
+   */
+  async calibrateLr(ms = 600) {
+    const chunks = [];
+    const stream = new AudioIO({
+      inOptions: {
+        channelCount: AUDIO_CHANNELS,
+        sampleFormat: SampleFormat16Bit,
+        sampleRate: this.#rate,
+        deviceId: this.deviceId,
+        closeOnError: false,
+      },
+    });
+    stream.on('data', (buf) => chunks.push(buf));
+    // total energy per channel over the window
+    const energy = new Array(AUDIO_CHANNELS).fill(0);
+    let collected = 0;
+    const record = await new Promise((resolve) => {
+      stream.on('data', (buf) => {
+        collected++;
+        for (const chunk of chunks) {
+          const frames = chunk.length / (AUDIO_CHANNELS * 2);
+          for (let f = 0; f < frames; f++) {
+            for (let c = 0; c < AUDIO_CHANNELS; c++) {
+              const v = chunk.readInt16LE((f * AUDIO_CHANNELS + c) * 2);
+              energy[c] += v * v;
+            }
+          }
+        }
+      });
+      stream.start();
+      setTimeout(() => { stream.quit(); resolve(); }, ms);
+    });
+    const ranked = energy.map((e, c) => ({ c, e })).sort((a, b) => b.e - a.e);
+    const top = ranked.slice(0, 2).map((r) => r.c);
+    console.log(`  Auto-wybór kanałów audio: ${top.map((c) => c + 1).join(', ')} (najgłośniejsze wejścia)`);
+    return top;
+  }
+
+  /** Start capturing from the Focusrite's 8-channel input. */
+  async start() {
+    let lr = this.#lr;
+    if (!lr) {
+      lr = await this.calibrateLr();
+      this.#lr = lr;
+    }
+    this.#chunks = [];
+    this.#stream = new AudioIO({
+      inOptions: {
+        channelCount: AUDIO_CHANNELS,
+        sampleFormat: SampleFormat16Bit,
+        sampleRate: this.#rate,
+        deviceId: this.deviceId,
+        closeOnError: false,
+      },
+    });
+    this.#stream.on('data', (buf) => this.#chunks.push(buf));
+    this.#stream.start();
+  }
+
+  /** Collect the L/R channels from the captured interleaved 8-channel audio. */
+  stop() {
+    if (this.#stream) {
+      this.#stream.quit();
+      this.#stream = null;
+    }
+    if (this.#chunks.length === 0) return Buffer.alloc(0);
+
+    const lr = this.#lr ?? AUDIO_DEFAULT_LR;
+    // Fraction of the max level that counts as "silence" (below this the leading/gap
+    // samples and the idle channel are treated as noise).
+    const SILENCE = 300; // amplitude threshold
+    // Build the stereo L/R sample streams.
+    const frames = this.#chunks.reduce((n, c) => n + c.length / (AUDIO_CHANNELS * 2), 0);
+    const L = new Int16Array(frames);
+    const R = new Int16Array(frames);
+    let idx = 0;
+    for (const chunk of this.#chunks) {
+      const cframes = chunk.length / (AUDIO_CHANNELS * 2);
+      for (let f = 0; f < cframes; f += 1) {
+        const base = f * AUDIO_CHANNELS * 2;
+        L[idx] = chunk.readInt16LE(base + lr[0] * 2);
+        R[idx] = chunk.readInt16LE(base + lr[1] * 2);
+        idx += 1;
+      }
+    }
+    if (frames === 0) return Buffer.alloc(0);
+
+    // Detect the first frame with any real signal (either channel), to drop the leading
+    // pre-roll / waiting silence so the loop starts right away.
+    let start = 0;
+    while (start < frames && Math.abs(L[start]) < SILENCE && Math.abs(R[start]) < SILENCE) start += 1;
+
+    // If one channel is effectively silent (mono feed) and the other carries the signal,
+    // mirror the loud channel to both so the drums are not stuck on one side.
+    let peakL = 0, peakR = 0;
+    for (let i = start; i < frames; i++) {
+      peakL = Math.max(peakL, Math.abs(L[i]));
+      peakR = Math.max(peakR, Math.abs(R[i]));
+    }
+    const mono =
+      (peakL < SILENCE && peakR >= SILENCE) || (peakR < SILENCE && peakL >= SILENCE);
+    const monoLeft = peakL < peakR; // true if R carries the signal
+    const out = Buffer.alloc((frames - start) * 4); // 2 ch * 2 bytes
+    let o = 0;
+    for (let i = start; i < frames; i++) {
+      let l = L[i], r = R[i];
+      if (mono) { const loud = monoLeft ? R[i] : L[i]; l = loud; r = loud; }
+      out.writeInt16LE(l, o); out.writeInt16LE(r, o + 2); o += 4;
+    }
+    if (start > 0) {
+      console.log(`  Audio: przycięto ${(start / this.#rate).toFixed(2)} s ciszy z początku`);
+    }
+    if (mono) {
+      console.log(`  Audio: sygnał tylko na jednym kanale — skopiowano na oba (mono)`);
+    }
+    return out;
+  }
+
+  get rate() {
+    return this.#rate;
+  }
 }
 
 // ------------------------------------------------------------------- SMF writing
@@ -865,33 +1051,48 @@ async function recordRhythm(ctx, number) {
   clock.setBpm(bpm);
   const barSec = 60 / bpm * beats;
   const sections = [];
+  const audioRec = options.audio
+    ? new AudioRecorder({
+        deviceId: options.audioDeviceId,
+        rate: options.audioRate,
+        lr: options.audioLr,
+      })
+    : null;
 
   // Each section is wrapped so the user can retry it (R) if they tapped something wrong.
   for (const section of options.sections) {
     const label = section.toUpperCase();
     while (true) {
-      switch (section) {
-        case 'intro':
-          console.log(`  [${label}] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie — nagranie ruszy po pierwszej nucie.`);
-          sections.push(
-            await recorder.record(clock, barSec * options.barsIntro, label, {
+      // Audio catches the MIDI clock run plus a following spill bar per section, and the
+      // ending adds one extra bar of silence so a fading tail is fully captured.
+      const tailBars = section === 'ending' ? 2 : 1;
+      let take = null;
+      if (audioRec) await audioRec.start();
+      try {
+        switch (section) {
+          case 'intro':
+            console.log(`  [${label}] Naciśnij INTRO/BREAK przy ZATRZYMANYM rytmie — nagranie ruszy po pierwszej nucie.`);
+            take = await recorder.record(clock, barSec * options.barsIntro, label, {
               startOnFirstNote: true,
-            }),
-          );
-          break;
-        case 'main':
-          console.log(`  [${label}] Nagrywam ${barWord(options.bars)}...`);
-          sections.push(await recorder.record(clock, barSec * options.bars, label));
-          break;
-        case 'break':
-          await ask(`  [${label}] Enter = start; w 1. takcie stuknij INTRO/BREAK...`);
-          sections.push(await recorder.record(clock, barSec * options.barsBreak, label));
-          break;
-        case 'ending':
-          await ask(`  [${label}] Enter = start; w 1. takcie naciśnij 2ND FUNCTION...`);
-          sections.push(await recorder.record(clock, barSec * options.barsEnding, label));
-          break;
+            });
+            break;
+          case 'main':
+            console.log(`  [${label}] Nagrywam ${barWord(options.bars + tailBars)}...`);
+            take = await recorder.record(clock, barSec * (options.bars + tailBars), label);
+            break;
+          case 'break':
+            await ask(`  [${label}] Enter = start; w 1. takcie stuknij INTRO/BREAK...`);
+            take = await recorder.record(clock, barSec * (options.barsBreak + tailBars), label);
+            break;
+          case 'ending':
+            await ask(`  [${label}] Enter = start; w 1. takcie naciśnij 2ND FUNCTION...`);
+            take = await recorder.record(clock, barSec * (options.barsEnding + tailBars), label);
+            break;
+        }
+      } finally {
+        if (audioRec) take.audio = audioRec.stop();
       }
+      sections.push(take);
       // The just-recorded take is the last element.
       const reply = options.retry
         ? await ask(
@@ -957,6 +1158,20 @@ async function recordRhythm(ctx, number) {
       written.push(`${file}.pat`);
     }
     console.log(`  PAT: ${written.join(', ')}`);
+  }
+
+  if (options.audio) {
+    const written = [];
+    for (const take of sliced) {
+      if (!take.audio || take.audio.length === 0) continue;
+      const file = `${base}-${take.name.toLowerCase()}`;
+      await writeFile(
+        join(options.outDir, `${file}.wav`),
+        writeStereoWav(take.audio, audioRec ? audioRec.rate : options.audioRate),
+      );
+      written.push(`${file}.wav`);
+    }
+    console.log(`  WAV: ${written.join(', ')}`);
   }
 }
 
@@ -1046,6 +1261,7 @@ const USAGE = `Nagrywa rytmy z WERSI Drum Composer CX 5 do plików .mid.
 Użycie: node capture-rhythms.mjs [opcje]
 
   --list                wypisz porty MIDI i wyjdź
+  --list-audio          wypisz urządzenia audio (wejścia) i wyjdź
   --probe               nagraj 2 takty i wypisz mapę nut
   --pc-scan             przeskanuj kody Program Change 0-63
   --in <nazwa>          port wejściowy (CX 5 OUT -> interfejs)
@@ -1071,10 +1287,15 @@ Użycie: node capture-rhythms.mjs [opcje]
   --pat-raw             w .pat zachowaj oryginalne nuty CX 5 (bez mapowania na GM)
   --pat-steps <n>       kroków na uderzenie w .pat (domyślnie 4 => 16 na takt 4/4)
   --pat-accent <vel>    próg velocity dla linii AC w .pat (domyślnie 100)
+  --audio               nagrywaj też stereo WAV (48 kHz) z kanałów 5/6 Focusrite (MME)
+  --audio-device <id>   wymuś wejście audio (domyślnie: automatyczne wykrycie Focusrite)
+  --audio-rate <hz>     częstotliwość próbkowania (domyślnie 48000)
+  --audio-lr <5,6>      kanały L/R na wejściu (1-based, domyślnie 5,6)
 `;
 
 const CLI_OPTIONS = {
   list: { type: 'boolean', default: false },
+  'list-audio': { type: 'boolean', default: false },
   probe: { type: 'boolean', default: false },
   'pc-scan': { type: 'boolean', default: false },
   in: { type: 'string' },
@@ -1104,6 +1325,10 @@ const CLI_OPTIONS = {
   'pat-raw': { type: 'boolean', default: false },
   'pat-steps': { type: 'string', default: '4' },
   'pat-accent': { type: 'string', default: '100' },
+  audio: { type: 'boolean', default: false },
+  'audio-device': { type: 'string' },
+  'audio-rate': { type: 'string', default: String(AUDIO_RATE) },
+  'audio-lr': { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
 };
 
@@ -1133,6 +1358,16 @@ async function main() {
     for (const name of inputs) console.log(`  ${name}`);
     console.log('\nWyjścia (interfejs -> CX 5 MIDI IN):');
     for (const name of outputs) console.log(`  ${name}`);
+    return 0;
+  }
+
+  if (values['list-audio']) {
+    console.log('Urządzenia audio (wejścia ≥ 2 kanałów):');
+    for (const d of naudiodon.getDevices()) {
+      if (d.maxInputChannels >= 2) {
+        console.log(`  ${d.id}  ${d.name}  (${d.maxInputChannels} ch)  ${d.hostAPIName}`);
+      }
+    }
     return 0;
   }
 
@@ -1166,10 +1401,27 @@ async function main() {
     patGm: !values['pat-raw'],
     patSteps: Number(values['pat-steps']),
     patAccent: Number(values['pat-accent']),
+    audio: values.audio,
+    audioDeviceId: values['audio-device'] === undefined ? undefined : Number(values['audio-device']),
+    audioRate: Number(values['audio-rate']),
+    audioLr: values['audio-lr']
+      ? values['audio-lr']
+          .split(',')
+          .map((s) => Number(s.trim()) - 1)
+      : null,
   };
 
   if (options.bpm !== undefined && (!Number.isFinite(options.bpm) || options.bpm <= 0)) {
     console.error('--bpm musi być liczbą > 0');
+    return 2;
+  }
+
+  const invalidAudioLr =
+    options.audioLr !== null &&
+    (options.audioLr.length !== 2 ||
+      options.audioLr.some((c) => !Number.isInteger(c) || c < 0 || c >= AUDIO_CHANNELS));
+  if (invalidAudioLr) {
+    console.error('--audio-lr musi podawać dwa kanały 1..${AUDIO_CHANNELS} (np. 5,6).');
     return 2;
   }
 
@@ -1227,6 +1479,7 @@ if (import.meta.main) {
 }
 
 export {
+  AudioRecorder,
   FACTORY_RHYTHMS,
   GM_DRUM_NOTES,
   buildMidiFile,
@@ -1237,6 +1490,7 @@ export {
   rhythmRecipe,
   safeName,
   sliceSections,
+  writeStereoWav,
 };
 
 

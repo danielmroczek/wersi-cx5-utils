@@ -12,11 +12,13 @@
   },
   "scripts": {
     "list": "node capture-rhythms.mjs --list",
+    "list:audio": "node capture-rhythms.mjs --list-audio",
     "probe": "node capture-rhythms.mjs --probe --rhythm 1",
     "map": "node map-instruments.mjs",
     "map:checklist": "node map-instruments.mjs --checklist"
   },
   "dependencies": {
-    "@julusian/midi": "^3.9.0"
+    "@julusian/midi": "^3.9.0",
+    "naudiodon2": "^2.5.0"
   }
 }
