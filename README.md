@@ -316,6 +316,20 @@ Run-through (one invocation, four recordings):
 | 4 | records 3 bars of break | after the start you tap `INTRO/BREAK` in bar 1 |
 | 5 | records 4 bars of ending | after the start you press `2ND FUNCTION` in bar 1 |
 
+After each section (when `--retry`, on by default) the script asks:
+
+```
+  [INTRO] Recorded (42 events). Enter = OK, R = re-record, S = skip this section
+```
+
+- **Enter** — accept the take and move to the next section.
+- **R** — something went wrong (e.g. you tapped the button incorrectly) → the script
+  **re-records that same section**. You can repeat it as many times as needed.
+- **S** — skip this section (it will not be written).
+
+This lets you redo a single segment without aborting the whole run. Disable the prompts
+with `--no-retry`.
+
 Result — **a separate file per section, named as in the manual**:
 
 ```
@@ -432,6 +446,7 @@ The whole list is in section 9.
 | `--no-split` | off | one file per rhythm with markers instead of 4 separate ones |
 | `--no-slice` | off | don't cut foreign bars or shorten to the shortest loop |
 | `--no-trim` | off | don't compensate the CX 5 start latency |
+| `--no-retry` | off | don't ask after each section (Enter/R/S) |
 | `--manual-select` | off | you select the rhythm on the panel, not via Program Change |
 | `--gap-ms` | `400` | pause between sections |
 | `--out` | `out` | output directory |

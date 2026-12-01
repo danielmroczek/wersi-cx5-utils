@@ -486,6 +486,20 @@ Przebieg (jedno wywołanie, cztery nagrania):
 | 4 | nagrywa 3 takty breaku | po starcie w 1. takcie stukasz `INTRO/BREAK` |
 | 5 | nagrywa 4 takty zakończenia | po starcie w 1. takcie naciskasz `2ND FUNCTION` |
 
+Po każdej sekcji (gdy `--retry`, domyślnie włączone) skrypt pyta:
+
+```
+  [INTRO] Nagrano (42 zdarzeń). Enter = OK, R = powtórz, S = zakończ mijając ten fragment?
+```
+
+- **Enter** — akceptujesz nagranie i skrypt przechodzi do następnej sekcji.
+- **R** — coś Ci siadło (np. źle stuknąłeś przycisk) → skrypt **ponownie nagrywa ten sam
+  fragment**. Możesz powtarzać dowolną liczbę razy.
+- **S** — pomiń ten fragment (nie zapisze się do pliku).
+
+To pozwala szybko poprawić pojedynczy segment bez przerywania całego przebiegu. Wyłącz
+pytania przez `--no-retry`.
+
 Wynik — **osobny plik na każdą sekcję, nazwany jak w instrukcji**:
 
 ```
@@ -602,6 +616,7 @@ Cała lista jest w sekcji 11.
 | `--no-split` | off | jeden plik na rytm z markerami zamiast 4 osobnych |
 | `--no-slice` | off | nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli |
 | `--no-trim` | off | nie koryguj latencji startu CX 5 |
+| `--no-retry` | off | nie pytaj po każdej sekcji (Enter/W/R) |
 | `--manual-select` | off | rytm wybierasz z panelu, nie Program Change'em |
 | `--gap-ms` | `400` | pauza między sekcjami |
 | `--out` | `out` | katalog wyjściowy |
