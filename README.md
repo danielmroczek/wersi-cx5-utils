@@ -455,6 +455,10 @@ The whole list is in section 9.
 | `--pat-raw` | off | keep the original CX 5 notes in `.pat` (no normalization to GM) |
 | `--pat-steps` | `4` | steps per hit (4 = 16 steps in 4/4) |
 | `--pat-accent` | `100` | velocity threshold from which a step lands on the `AC` line |
+| `--audio` | off | also record a stereo WAV (48 kHz) from Focusrite channels 5/6 (MME) |
+| `--audio-device` | auto | force the audio input id (default: auto-detect Focusrite) |
+| `--audio-rate` | `48000` | WAV sample rate |
+| `--audio-lr` | `5,6` | L/R channels on the input (1-based) |
 | `--pc-channel` | `15` | Program Change channel |
 Examples:
 
@@ -463,9 +467,38 @@ node capture-rhythms.mjs --sections main --rhythms 1-64      # only patterns, fa
 node capture-rhythms.mjs --rhythms 1-16 --manual-select       # 16 rhythms, 4 files each
 node capture-rhythms.mjs --rhythms 52 --pat                   # 5/4, 168 BPM from the table
 node capture-rhythms.mjs --rhythms 5 --bpm 96 --pat           # forced 96 BPM
+node capture-rhythms.mjs --rhythms 5 --audio                 # also a WAV from the Focusrite
 ```
 
-### 5.8 `.pat` files
+### 5.8 Audio (`--audio`)
+
+Besides MIDI/PAT the script can write a **stereo WAV** captured at the same time as the
+sections (Focusrite inputs 5/6 → L/R, 48 kHz, 16 bit):
+
+```powershell
+node capture-rhythms.mjs --rhythms 5 --audio --pat --out out
+```
+
+One file per section, next to the `.mid`/`.pat`:
+
+```
+out/05-disco-3-main.wav     out/05-disco-3-intro.wav
+out/05-disco-3-break.wav    out/05-disco-3-ending.wav
+```
+
+- Audio is recorded in parallel with the MIDI section (same clock run), so the WAV length
+  matches the **recording window**: the section plus one extra MAIN bar at the end (in case
+  a note rings out), and `ending` gets +2 bars (including a bar of silence after the
+  auto-stop). MIDI/PAT stay trimmed to the clean loop — the WAV keeps those extra bars.
+- The Focusrite input (≥ 8 channels) is auto-detected. With multiple interfaces, force one
+  with `--audio-device <id>` (see `--list-audio`).
+- L/R channels default to `5,6` (1-based); set `--audio-lr 3,4` if your drums are wired
+  differently.
+- Driver note: the bundled PortAudio (MME/WASAPI) does **not** include ASIO, so capture uses
+  MME/WASAPI with the Focusrite's native audio. Full ASIO (lower latency) requires a separate
+  PortAudio build with the ASIO SDK and is not enabled by default.
+
+### 5.9 `.pat` files
 
 Format compatible with [drum-patterns](../drum-patterns/README.md) and
 [pat2midi](../pat2midi/README.md): one row = instrument, `x` = hit, `-` = rest,
@@ -502,7 +535,7 @@ deno run --allow-read --allow-write --allow-env --allow-net ..\pat2midi\pat2midi
 
 Verified: `01-disco-1-main.pat` → `pat2midi` → the same set of notes on the same steps.
 
-### 5.9 How it works
+### 5.10 How it works
 
 - **Clock:** `ClockMaster` sends `Start`, then `Clock` (24 PPQN) with drift correction
   (`performance.now()` + `setTimeout`), and finally `Stop`. Timing does not depend on USB jitter.
@@ -510,6 +543,9 @@ Verified: `01-disco-1-main.pat` → `pat2midi` → the same set of notes on the 
   seconds to ticks at `PPQN = 480` — the file comes out perfectly on the grid.
 - **Writing:** a custom, minimal SMF writer (format 0) — no dependency on a MIDI
   file library, so markers and exact note lengths are under full control.
+- **Audio:** `AudioRecorder` (naudiodon2/PortAudio, MME) captures 8 channels from the
+  Focusrite in parallel with the MIDI section, extracts the L/R channels and writes a
+  stereo WAV (`writeStereoWav`) — in the same clock run as the MIDI.
 
 ---
 
