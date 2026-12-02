@@ -577,37 +577,41 @@ function buildMidiFile(sections, { bpm, beatsPerBar, gapBars = 1, name = 'rhythm
  * The CX 5 sends near-GM notes but splits one sound into variants (three bass drums,
  * two snares, two hi-hats, …). `.pat` has no channel and no velocity, so variants are
  * collapsed onto a single GM note per instrument family and their steps are merged.
- * Notes missing here (Synthedrum, "Hey", "Aha") are written unchanged.
  *
- * Source: CX 5 manual, "MIDI Note Numbers" appendix (notes 36–64).
+ * Instrument names follow the corrected CX 5 manual appendix (Bongo→Conga, Crash Cymbal
+ * Soft→Synthe Low, …). Sounds with no clean GM counterpart (Synthe Low→tom, Trill→whistle,
+ * Brush→custom) are mapped to the closest GM hit; the truly unmatched ones (Synthedrum,
+ * "Hey", "Aha") are written unchanged.
+ *
+ * Source: CX 5 manual, "Appendix Instrument List".
  */
 const GM_DRUM_NOTES = new Map([
   [36, 36], // Bass drum, Rock
   [61, 36], // Bass drum, Soft
   [62, 36], // Bass drum, Disco
-  [37, 37], // Rimshot
-  [38, 38], // Snare drum, Disco
-  [40, 38], // Snare drum, Soft
-  [59, 38], // Trill (snare roll)
-  [53, 38], // Brush
+  [37, 37], // Rimshot → Side Stick
+  [38, 38], // Snare drum, Disco → Acoustic Snare
+  [40, 38], // Snare drum, Soft → Acoustic Snare
   [39, 39], // Handclap
   [42, 42], // Hi-hat closed
   [44, 42], // Hi-hat closed (alt note)
-  [41, 43], // Tom tom low
-  [43, 43], // Tom tom low (alt note)
   [46, 46], // Hi-hat open
-  [45, 47], // Tom tom high
-  [47, 47], // Tom tom high (alt note)
-  [49, 51], // Cymbal ride → GM Ride Cymbal 1
-  [51, 49], // Crash cymbal, soft → GM Crash Cymbal 1
-  [52, 49], // Crash cymbal
+  [41, 41], // Tom tom low → Low Floor Tom
+  [43, 41], // Tom tom low (alt note 43)
+  [45, 47], // Tom tom high → Low-Mid Tom
+  [47, 47], // Tom tom high (alt note 47)
+  [48, 64], // Conga low → Low Conga
+  [50, 63], // Conga high → Open Hi Conga
+  [49, 51], // Cymbal ride → Ride Cymbal 1
+  [52, 49], // Crash cymbal → Crash Cymbal 1
+  [51, 41], // Synthe Low → Low Floor Tom (analog low-tom tone)
+  [53, 93], // Brush → custom GM-93 marker (outside standard set)
+  [59, 71], // Trill → Short Whistle (sounds like a whistle)
   [55, 54], // Tambourine
   [56, 56], // Cowbell low
   [58, 56], // Cowbell high
   [57, 70], // Maracas
-  [48, 61], // Bongo low → GM Low Bongo
-  [50, 60], // Bongo high → GM Hi Bongo
-  [54, 76], // Woodblock / Claves → GM Hi Wood Block
+  [54, 76], // Claves / Woodblock → Hi Wood Block
   [60, 76], // Woodblock
 ]);
 

@@ -725,7 +725,7 @@ Sprawdzone: `01-disco-1-main.pat` → `pat2midi` → ten sam zestaw nut na tych 
 
 | Nutа | Instrument | Nutа | Instrument |
 |---|---|---|---|
-| 36 | Bass drum 1 | 51 | Crash Cymbal Soft |
+| 36 | Bass drum 1 | 51 | Synthe Low |
 | 37 | Rimshot | 52 | Crash Cymbal |
 | 38 | Snare Rock | 53 | Brush |
 | 39 | Claps | 54 | Woodblock / Claves |
@@ -737,9 +737,9 @@ Sprawdzone: `01-disco-1-main.pat` → `pat2midi` → ten sam zestaw nut na tych 
 | 45 | Tom High | 60 | Woodblock |
 | 46 | Hi-hat open | 61 | Bass drum Soft |
 | 47 | Tom High | 62 | Bass drum Disco |
-| 48 | Bongo Low | 63 | „Hey” |
+| 48 | Conga Low | 63 | „Hey” |
 | 49 | Cymbal Ride | 64 | „Aha” |
-| 50 | Bongo High | | |
+| 50 | Conga High | | |
 
 To **nie jest** mapa GM — kilka nut się dubluje (41/43, 42/44, 45/47).
 Przy odtwarzaniu w Drum Racku zrób własny preset, nie `GM Drums`.

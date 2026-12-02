@@ -553,21 +553,21 @@ Verified: `01-disco-1-main.pat` → `pat2midi` → the same set of notes on the 
 
 | Note | Instrument | Note | Instrument |
 |---|---|---|---|
-| 36 | Bass drum 1 | 51 | Crash Cymbal Soft |
+| 36 | Bass drum 1 | 51 | Synthe Low |
 | 37 | Rimshot | 52 | Crash Cymbal |
 | 38 | Snare Rock | 53 | Brush |
 | 39 | Claps | 54 | Woodblock / Claves |
 | 40 | Snare Soft | 55 | Tambourine |
 | 41 | Tom Low | 56 | Cowbell Low |
 | 42 | Hi-hat closed | 57 | Maracas |
-| 43 | Hi-hat closed | 58 | Cowbell High |
-| 44 | Hi-hat open | 59 | Trill |
+| 43 | Tom Low | 58 | Cowbell High |
+| 44 | Hi-hat closed | 59 | Trill |
 | 45 | Tom High | 60 | Woodblock |
 | 46 | Hi-hat open | 61 | Bass drum Soft |
 | 47 | Tom High | 62 | Bass drum Disco |
-| 48 | Bongo Low | 63 | "Hey" |
+| 48 | Conga Low | 63 | "Hey" |
 | 49 | Cymbal Ride | 64 | "Aha" |
-| 50 | Bongo High | | |
+| 50 | Conga High | | |
 
 This is **not** a GM map — several notes are duplicated (41/43, 42/44, 45/47).
 When playing back in a Drum Rack, make your own preset, not `GM Drums`.

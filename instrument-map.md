@@ -13,7 +13,7 @@
 | 9 | Tom tom high | I. Gr. 1 | 19 | [object Object] | 45/47 | ⚠ inna nuta |
 | 10 | Tom tom low | I. Gr. 2 | 19 | [object Object] | 41/43 | ⚠ inna nuta |
 | 11 | Cymbal ride | I. Gr. 1 | 18 | [object Object] | 49 | ⚠ inna nuta |
-| 12 | Cymbal soft | I. Gr. 2 | 18 | — | 51 | pominięto |
+| 12 | Synthe Low (dawniej Cymbal soft) | I. Gr. 2 | 18 | — | 51 | pominięto |
 | 13 | Crash cymbal | Effect Sel. (12) → grupa 1 | 24 (CRASH CYM) | [object Object] | 52 | ⚠ inna nuta |
 | 14 | Rimshot | Program: 2ND FUNCT. (3) + 13 → I GR.3 | 32 (lub 20) | — | 37 | pominięto |
 | 15 | Handclap | Program: 2ND FUNCT. (3) + 13 → I GR.3 | 31 (lub 19) | [object Object] | 39 | ⚠ inna nuta |
