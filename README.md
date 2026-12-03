@@ -322,6 +322,9 @@ After each section (when `--retry`, on by default) the script asks:
   [INTRO] Recorded (42 events). Enter = OK, R = re-record, S = skip this section
 ```
 
+The answer is read **as a single keypress** — press the key, no Enter needed. Acknowledge-only
+prompts (start the section, select the rhythm) also advance on any key.
+
 - **Enter** — accept the take and move to the next section.
 - **R** — something went wrong (e.g. you tapped the button incorrectly) → the script
   **re-records that same section**. You can repeat it as many times as needed.

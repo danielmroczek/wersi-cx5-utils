@@ -1039,16 +1039,52 @@ function closePrompt() {
   }
 }
 
-async function ask(prompt) {
+async function ask(prompt, keys = null) {
   if (!INTERACTIVE) {
     console.log(`${prompt} [pominięto: brak TTY]`);
     return;
   }
-  try {
-    await promptInterface().question(prompt);
-  } catch {
-    /* stdin closed */
-  }
+  const rl = promptInterface();
+  const input = rl.input;
+  return new Promise((resolve) => {
+    rl.output.write(prompt);
+    const onKeypress = (str, key) => {
+      const name = key && key.name;
+      // Acknowledge-only prompt: any key (incl. Enter) continues.
+      if (keys === null) {
+        cleanup();
+        resolve('');
+        return;
+      }
+      if (name === 'return' || name === 'enter') {
+        cleanup();
+        resolve('');
+        return;
+      }
+      const ch = (str || '').toLowerCase();
+      if (keys.includes(ch)) {
+        cleanup();
+        resolve(ch);
+        return;
+      }
+      // Any other key: ignore and keep waiting.
+    };
+    const cleanup = () => {
+      input.removeListener('keypress', onKeypress);
+      try {
+        input.setRawMode(false);
+      } catch {
+        /* not a tty */
+      }
+    };
+    try {
+      input.setRawMode(true);
+      input.resume();
+    } catch {
+      /* not a tty */
+    }
+    input.on('keypress', onKeypress);
+  });
 }
 
 // ------------------------------------------------------------------------- helpers
@@ -1194,6 +1230,7 @@ async function recordRhythm(ctx, number) {
       const reply = options.retry
         ? await ask(
             `  [${label}] Nagrano (${sections[sections.length - 1].events.length || 0} zdarzeń). Enter = OK, R = powtórz, S = zakończ mijając ten fragment? `,
+            ['r', 's'],
           )
         : '';
       if (/^s/i.test(reply)) {

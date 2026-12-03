@@ -492,6 +492,9 @@ Po każdej sekcji (gdy `--retry`, domyślnie włączone) skrypt pyta:
   [INTRO] Nagrano (42 zdarzeń). Enter = OK, R = powtórz, S = zakończ mijając ten fragment?
 ```
 
+Odpowiedź czytana jest **z pojedynczego klawisza** — wciskasz klawisz, bez Entera. Prompty
+tylko potwierdzające (start sekcji, wybór rytmu) też przechodzą po dowolnym klawiszu.
+
 - **Enter** — akceptujesz nagranie i skrypt przechodzi do następnej sekcji.
 - **R** — coś Ci siadło (np. źle stuknąłeś przycisk) → skrypt **ponownie nagrywa ten sam
   fragment**. Możesz powtarzać dowolną liczbę razy.
