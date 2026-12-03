@@ -509,6 +509,17 @@ out/05-disco-3-break.mid      out/05-disco-3-break.pat
 out/05-disco-3-ending.mid     out/05-disco-3-ending.pat
 ```
 
+**Znormalizowane MIDI.** Domyślnie skrypt zapisuje obok raw kopię znormalizowaną każdego
+pliku MIDI, z `-norm` w nazwie (`05-disco-3-main.norm.mid`). To to samo nagranie, ale:
+- instrumenty są tłumaczone na **mapę General MIDI** (`GM_DRUM_NOTES`), więc różne warianty
+  bębna basowego lądują na 36, werbla na 38, Synthe Low na niskim tomie itd.;
+- zarówno **początek, jak i koniec nuty są wyrównane do siatki 1/16**, więc plik gra równo
+  na siatce i czysto się zapętla;
+- **oryginalne velocity zostaje zachowane**.
+
+Dostajesz gotowy do użycia utwór, który wchodzi prosto do drum racka. Wyłącz przez
+`--no-norm`. Surowe numery i timing pozostają w plikach `-main.mid` (bez sufiksu).
+
 Wzór nazwy: `<nr>-<nazwa z instrukcji>-<sekcja>`. Spacje i znaki specjalne → `-`, małe litery:
 `Rock'n'R` → `rock-n-r`, `6/8 March` → `6-8-march`. Numer na początku rozróżnia bliźniacze
 nazwy (nr 1 i 2 to oba „Disco 1”, w RH 1 i RH 2).
@@ -595,6 +606,13 @@ Przebieg dla każdego rytmu:
 Wynik: `out/01-disco-1-intro.mid`, `…-main.mid`, `…-break.mid`, `…-ending.mid` — i tak dla
 każdego z 64 rytmów (256 plików MIDI).
 
+Wznawianie partiami: podaj zakres i dodaj `--skip-existing`, żeby nagrane już rytmy były pomijane
+zamiast nagrywane ponownie:
+
+```powershell
+node capture-rhythms.mjs --out out --manual-select --pat --rhythms 17-64 --skip-existing
+```
+
 Przed każdym rytmem skrypt wypisuje przepis panelowy (przycisk, F-RH, SELECTOR) i tempo.
 Cała lista jest w sekcji 11.
 
@@ -616,7 +634,9 @@ Cała lista jest w sekcji 11.
 | `--no-split` | off | jeden plik na rytm z markerami zamiast 4 osobnych |
 | `--no-slice` | off | nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli |
 | `--no-trim` | off | nie koryguj latencji startu CX 5 |
+| `--no-norm` | off | nie zapisuj znormalizowanego MIDI (GM + siatka 1/16) |
 | `--no-retry` | off | nie pytaj po każdej sekcji (Enter/W/R) |
+| `--skip-existing` | off | pomiń rytmy, których główny plik już istnieje w `--out` |
 | `--manual-select` | off | rytm wybierasz z panelu, nie Program Change'em |
 | `--gap-ms` | `400` | pauza między sekcjami |
 | `--out` | `out` | katalog wyjściowy |

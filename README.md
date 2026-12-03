@@ -339,6 +339,17 @@ out/05-disco-3-break.mid      out/05-disco-3-break.pat
 out/05-disco-3-ending.mid     out/05-disco-3-ending.pat
 ```
 
+**Normalized MIDI.** By default the script also writes a normalized copy of each MIDI file,
+with `-norm` in the name (`05-disco-3-main.norm.mid`). It is the same recording but:
+- instruments are translated to the **General MIDI drum map** (`GM_DRUM_NOTES`), so every
+  bass-drum variant lands on 36, every snare on 38, Synthe Low on the low tom, and so on;
+- both note **start and end are quantized to a 16th-note grid**, so the file plays exactly on
+  the grid and loops cleanly;
+- **original velocity is kept**.
+
+This gives you a play-ready track that drops straight into a drum rack. Disable with
+`--no-norm`. Raw note numbers/timing stay in the `-main.mid` files (no suffix).
+
 Naming scheme: `<no.>-<name from the manual>-<section>`. Spaces and special characters → `-`, lowercase:
 `Rock'n'R` → `rock-n-r`, `6/8 March` → `6-8-march`. The leading number distinguishes twin
 names (nos. 1 and 2 are both "Disco 1", in RH 1 and RH 2).
@@ -425,6 +436,13 @@ Run-through for each rhythm:
 Result: `out/01-disco-1-intro.mid`, `…-main.mid`, `…-break.mid`, `…-ending.mid` — and so on for
 each of the 64 rhythms (256 MIDI files).
 
+Resuming in batches: give a range and add `--skip-existing` so already-captured rhythms are
+skipped instead of re-recorded:
+
+```powershell
+node capture-rhythms.mjs --out out --manual-select --pat --rhythms 17-64 --skip-existing
+```
+
 Before each rhythm the script prints the panel recipe (button, F-RH, SELECTOR) and the tempo.
 The whole list is in section 9.
 
@@ -446,7 +464,9 @@ The whole list is in section 9.
 | `--no-split` | off | one file per rhythm with markers instead of 4 separate ones |
 | `--no-slice` | off | don't cut foreign bars or shorten to the shortest loop |
 | `--no-trim` | off | don't compensate the CX 5 start latency |
+| `--no-norm` | off | don't write a normalized MIDI copy (GM + 16th grid) |
 | `--no-retry` | off | don't ask after each section (Enter/R/S) |
+| `--skip-existing` | off | skip rhythms whose main output file already exists in `--out` |
 | `--manual-select` | off | you select the rhythm on the panel, not via Program Change |
 | `--gap-ms` | `400` | pause between sections |
 | `--out` | `out` | output directory |
