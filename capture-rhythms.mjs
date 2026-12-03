@@ -569,6 +569,74 @@ function buildMidiFile(sections, { bpm, beatsPerBar, gapBars = 1, name = 'rhythm
   ]);
 }
 
+/**
+ * Build a normalized format-0 SMF: instruments translated to the GM map, both note start
+ * and end quantized to a 16th-note grid, and original velocity preserved.
+ *
+ * This mirrors the raw recording but makes it play back exactly on the grid with standard
+ * GM drum sounds, so it can be dropped straight into a drum rack without human quantising.
+ */
+function buildNormalizedMidi(sections, { bpm, beatsPerBar, gapBars = 1, name = 'rhythm' }) {
+  const ticksPerBar = beatsPerBar * OUT_PPQN;
+  const stepTicks = OUT_PPQN / 4; // 16th note
+  const tempo = Math.round(60_000_000 / bpm);
+  const events = [
+    { tick: 0, order: 0, bytes: metaEvent(0x03, utf8(name)) },
+    { tick: 0, order: 0, bytes: metaEvent(0x51, [(tempo >>> 16) & 0xff, (tempo >>> 8) & 0xff, tempo & 0xff]) },
+  ];
+  let cursor = 0;
+
+  for (const take of sections) {
+    events.push({ tick: cursor, order: 0, bytes: metaEvent(0x06, utf8(`${take.name} GM`)) });
+    // Quantise, translate to GM and merge exact (note, start) duplicates.
+    const grid = new Map(); // key `${note}:${start}` -> {note,start,end,velocity}
+    for (const p of notePairs(take, bpm)) {
+      const note = GM_DRUM_NOTES.get(p.note) ?? p.note;
+      const start = Math.round(p.start / stepTicks) * stepTicks;
+      let end = Math.round(p.end / stepTicks) * stepTicks;
+      // A note must last at least one 16th and stay on the grid.
+      if (end <= start) end = start + stepTicks;
+      const key = `${note}:${start}`;
+      const existing = grid.get(key);
+      if (!existing) {
+        grid.set(key, { note, start, end, velocity: p.velocity, ch: p.ch });
+      } else {
+        existing.end = Math.max(existing.end, end);
+        existing.velocity = Math.max(existing.velocity, p.velocity);
+      }
+    }
+    for (const g of grid.values()) {
+      events.push({ tick: cursor + g.start, order: 2, bytes: [0x90 | g.ch, g.note, g.velocity] });
+      events.push({ tick: cursor + g.end, order: 1, bytes: [0x80 | g.ch, g.note, 0] });
+    }
+    const takeTicks = Math.round((take.durationSec * bpm * OUT_PPQN) / 60);
+    cursor += takeTicks + gapBars * ticksPerBar;
+  }
+
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
+
+  const track = [];
+  let previous = 0;
+  for (const event of events) {
+    track.push(...vlq(event.tick - previous), ...event.bytes);
+    previous = event.tick;
+  }
+  track.push(0x00, 0xff, 0x2f, 0x00); // end of track
+
+  return Buffer.from([
+    ...Buffer.from('MThd'),
+    ...u32(6),
+    0x00,
+    0x00, // format 0
+    0x00,
+    0x01, // one track
+    ...u32(OUT_PPQN).slice(2),
+    ...Buffer.from('MTrk'),
+    ...u32(track.length),
+    ...track,
+  ]);
+}
+
 // ------------------------------------------------------------------ PAT export
 
 /**
@@ -1134,6 +1202,14 @@ async function recordRhythm(ctx, number) {
         buildMidiFile([take], { ...writeOptions, gapBars: 0, name: file, trim: options.trim }),
       );
       written.push(`${file}.mid`);
+      if (options.norm) {
+        const normFile = `${file}.norm`;
+        await writeFile(
+          join(options.outDir, `${normFile}.mid`),
+          buildNormalizedMidi([take], { ...writeOptions, gapBars: 0, name: normFile }),
+        );
+        written.push(`${normFile}.mid`);
+      }
     }
     console.log(`  MIDI ${bpm} BPM: ${written.join(', ')}`);
   } else {
@@ -1145,6 +1221,14 @@ async function recordRhythm(ctx, number) {
       0,
     );
     console.log(`  ${base}.mid (${hits} uderzeń, ${bpm} BPM)`);
+    if (options.norm) {
+      const normPath = join(options.outDir, `${base}.norm.mid`);
+      await writeFile(
+        normPath,
+        buildNormalizedMidi(sliced, { ...writeOptions, name: `${base}.norm` }),
+      );
+      console.log(`  ${base}.norm.mid (znormalizowany GM/16)`);
+    }
   }
 
   if (options.pat) {
@@ -1281,6 +1365,7 @@ Użycie: node capture-rhythms.mjs [opcje]
   --bars-ending <n>     takty zakończenia (domyślnie 4)
   --sections <lista>    intro,main,break,ending
   --no-split            jeden plik na rytm (domyślnie osobny na sekcję)
+  --no-norm             nie zapisuj znormalizowanego MIDI (GM + siatka 16) obok raw
   --no-trim             nie usuwaj latencji startu CX 5
   --no-slice            nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli
   --no-retry            nie pytaj po każdej sekcji o akceptację (R = powtórz, S = pomiń)
@@ -1316,6 +1401,8 @@ const CLI_OPTIONS = {
   'bars-ending': { type: 'string', default: '4' },
   sections: { type: 'string', default: 'intro,main,break,ending' },
   'no-split': { type: 'boolean', default: false },
+  norm: { type: 'boolean', default: true },
+  'no-norm': { type: 'boolean', default: false },
   trim: { type: 'boolean', default: true },
   'no-trim': { type: 'boolean', default: false },
   slice: { type: 'boolean', default: true },
@@ -1395,6 +1482,7 @@ async function main() {
     barsBreak: Number(values['bars-break']),
     barsEnding: Number(values['bars-ending']),
     split: !values['no-split'],
+    norm: values.norm && !values['no-norm'],
     manualSelect: values['manual-select'],
     gapMs: Number(values['gap-ms']),
     pcChannel: Number(values['pc-channel']) - 1,
@@ -1487,6 +1575,7 @@ export {
   FACTORY_RHYTHMS,
   GM_DRUM_NOTES,
   buildMidiFile,
+  buildNormalizedMidi,
   buildPat,
   notePairs,
   parseRange,
