@@ -11,7 +11,7 @@
  * See README.md for wiring and panel setup.
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createInterface } from 'node:readline/promises';
@@ -1053,6 +1053,26 @@ async function ask(prompt) {
 
 // ------------------------------------------------------------------------- helpers
 
+/** True if any of the output files for a rhythm already exist (used by --skip-existing). */
+const fileExists = async (path) => {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const rhythmCaptured = async (dir, base, split) => {
+  const candidates = split
+    ? SECTIONS.map((s) => `${base}-${s}.mid`)
+    : [`${base}.mid`];
+  for (const f of candidates) {
+    if (await fileExists(join(dir, f))) return true;
+  }
+  return false;
+};
+
 const parseRange = (spec) =>
   spec
     .split(',')
@@ -1103,6 +1123,11 @@ async function recordRhythm(ctx, number) {
   const def = rhythmByNumber(number);
   const name = options.name ?? def.name;
   const base = `${String(number).padStart(2, '0')}-${safeName(name)}`;
+
+  if (options.skipExisting && (await rhythmCaptured(options.outDir, base, options.split))) {
+    console.log(`  Rytm ${number} (${def.name}) już zapisany — pomijam (--skip-existing).`);
+    return;
+  }
 
   // Factory tempo is the default: the CX 5 follows our clock, so sending the stored
   // BPM reproduces the original speed and the same value lands in the .mid header.
@@ -1369,6 +1394,7 @@ Użycie: node capture-rhythms.mjs [opcje]
   --no-trim             nie usuwaj latencji startu CX 5
   --no-slice            nie wycinaj obcych taktów ani nie skracaj do najkrótszej pętli
   --no-retry            nie pytaj po każdej sekcji o akceptację (R = powtórz, S = pomiń)
+  --skip-existing       pomiń rytmy, których główny plik już istnieje w --out
   --manual-select       wybieraj rytmy na panelu zamiast Program Change
   --gap-ms <n>          pauza między sekcjami w ms (domyślnie 400)
   --pc-channel <1-16>   kanał Program Change (domyślnie 15 wg instrukcji)
@@ -1409,6 +1435,7 @@ const CLI_OPTIONS = {
   'no-slice': { type: 'boolean', default: false },
   retry: { type: 'boolean', default: true },
   'no-retry': { type: 'boolean', default: false },
+  'skip-existing': { type: 'boolean', default: false },
   'manual-select': { type: 'boolean', default: false },
   'gap-ms': { type: 'string', default: '400' },
   'pc-channel': { type: 'string', default: String(PC_CHANNEL) },
@@ -1489,6 +1516,7 @@ async function main() {
     trim: values.trim && !values['no-trim'],
     slice: values.slice && !values['no-slice'],
     retry: values.retry && !values['no-retry'],
+    skipExisting: values['skip-existing'],
     pat: values.pat,
     patGm: !values['pat-raw'],
     patSteps: Number(values['pat-steps']),
