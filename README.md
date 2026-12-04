@@ -279,6 +279,11 @@ The time signature also comes from the table: `6/8 March` (no. 27) goes as 3 qua
 (12 steps, as in the manual), `5/4` (no. 52) as 5, waltzes (no. 61–64) as 3.
 Forcing: `--beats-per-bar`.
 
+**Meter is auto-detected from the recorded loop.** When slicing is on, the script re-derives the
+meter (3/4, 4/4, 5/4 — the configurable set on the CX 5) from how well the pattern decomposes into
+repeating whole bars, and logs an override if it differs from the table. `--beats-per-bar` still wins
+over both the table and the detection.
+
 Notes:
 
 - The tempos in the table come from the appendix to the manual. If your unit has different software, verify

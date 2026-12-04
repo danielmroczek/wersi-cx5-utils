@@ -902,23 +902,77 @@ function describeBars(kinds) {
  * smallest period that holds over the remaining steady run. The unit is always a whole bar,
  * so a pattern is never cut below one bar, and the loop must repeat at least twice to be
  * trusted.
+ *
+ * The winning period is the one with the highest agreement across all its repeats, not the
+ * first that merely clears the similarity bar: a 2-bar groove (bar A, B, A, B) where each
+ * bar carries a similarly dense hi-hat must resolve to period 2, not 1 — a period-1 read
+ * would collapse two distinct bars into one and drop their accents.
  */
 function detectLoopPeriod(bars, stepsPerBar) {
-  // Drop any leading transient bars, then find the smallest period over the steady run.
+  // Drop any leading transient bars, then find the period with the best agreement.
   for (let start = 0; start < bars.length; start += 1) {
     const run = bars.slice(start).filter((bar) => bar.length === stepsPerBar);
     if (run.length < 2) break;
+    let best = null;
     for (let period = 1; period <= Math.floor(run.length / 2); period += 1) {
-      let repeats = true;
-      for (let index = period; index < run.length && repeats; index += 1) {
-        repeats =
-          barSimilarity(run[index].onsets, run[index - period].onsets, stepsPerBar) >=
-          MAIN_BAR_SIMILARITY;
+      let min = Infinity;
+      let sum = 0;
+      let n = 0;
+      for (let index = period; index < run.length; index += 1) {
+        const s = barSimilarity(run[index].onsets, run[index - period].onsets, stepsPerBar);
+        min = Math.min(min, s);
+        sum += s;
+        n += 1;
       }
-      if (repeats) return { period, start };
+      const avg = sum / n;
+      if (avg < MAIN_BAR_SIMILARITY || min < MAIN_BAR_SIMILARITY - 0.1) continue;
+      // Prefer the most fundamental period: highest average agreement; on an exact tie
+      // fall back to the smallest period (a 1-bar loop is the natural read when two bars
+      // are truly identical). A longer period only wins when it is measurably better.
+      if (!best || avg > best.avg + 1e-9 || (Math.abs(avg - best.avg) <= 1e-9 && period < best.period)) {
+        best = { period, start, avg };
+      }
     }
+    if (best) return { period: best.period, start };
   }
   return 0;
+}
+
+/**
+ * Derive the number of quarters per bar from a recorded pattern.
+ *
+ * The CX 5 lets you configure 3/4, 4/4, 5/4 and 6/8, and in this script's model 3/4 and
+ * 6/8 collapse to the same 3 quarters per bar, so the candidate set is beats in {3, 4, 5}.
+ * For each candidate the pattern is cut on a fixed grid of `beats` quarters and scored by
+ * how strongly its bars repeat at their own period: the right meter makes the pattern
+ * decompose into repeating whole bars, a wrong one into shifting slices that never match.
+ * Returns the best beats, or 0 when no meter is convincing.
+ */
+function detectBeatsPerBar(onsets, totalSteps, candidates = [3, 4, 5]) {
+  let bestBeats = 0;
+  let bestScore = -1;
+  for (const beats of candidates) {
+    const stepsPerBar = beats * MATCH_STEPS_PER_BEAT;
+    const bars = barOnsets(onsets, totalSteps, 0, stepsPerBar).filter(
+      (bar) => bar.length === stepsPerBar,
+    );
+    if (bars.length < 2) continue;
+    // Score the *period-1* self-similarity: how well each bar reproduces its neighbour at
+    // the exact bar length. A correct meter makes consecutive bars near-identical (the CX
+    // loops a one-bar unit); a wrong meter slices the pattern into shifting windows that
+    // do not align, so this drops sharply.
+    let match = 0;
+    for (let i = 1; i < bars.length; i += 1) {
+      match += barSimilarity(bars[i].onsets, bars[i - 1].onsets, stepsPerBar);
+    }
+    const score = match / (bars.length - 1);
+    // Prefer the meter with the strongest bar-to-bar repeat; tie -> smaller beats.
+    if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && beats < bestBeats)) {
+      bestBeats = beats;
+      bestScore = score;
+    }
+  }
+  return bestScore >= 0.8 ? bestBeats : 0;
 }
 
 /** Cut `take` to `[start, end)` seconds, preserving the phase of the kept part. */
@@ -972,7 +1026,7 @@ function sliceSections(sections, options) {
       const { period, start } = loop;
       if (period >= bars.length - start) return take;
       const from = start * stepsPerBar * stepSec;
-      const note = start > 0 ? `, z początku: ${barWord(start)} przejście` : '';
+      const note = start > 0 ? `, z początku: ${barWord(start)} takt` : '';
       console.log(
         `  MAIN: ${barWord(bars.length)} -> ${barWord(period)} (najkrótsza pętla${note})`,
       );
@@ -1174,7 +1228,7 @@ async function recordRhythm(ctx, number) {
   // Factory tempo is the default: the CX 5 follows our clock, so sending the stored
   // BPM reproduces the original speed and the same value lands in the .mid header.
   const bpm = options.bpm ?? def.bpm;
-  const beats = options.beatsPerBar ?? def.beats;
+  let beats = options.beatsPerBar ?? def.beats;
 
   console.log(`\n=== Rytm ${number}: ${def.name}` +
     `${options.name ? ` (plik: ${name})` : ''} ===`);
@@ -1255,6 +1309,25 @@ async function recordRhythm(ctx, number) {
   }
 
   if (sections.length === 0) return;
+
+  // Detect the meter from the recorded pattern and override the table's guess, unless the
+  // user forced a meter with --beats-per-bar (options.beatsPerBar is the only path to that,
+  // because the table value arrives via the def fallback below).
+  if (options.beatsPerBar === undefined && options.slice) {
+    const mainTake = sections.find((take) => take.name === 'MAIN') ?? sections[0];
+    if (mainTake) {
+      const detected = detectBeatsPerBar(
+        stepOnsets(mainTake, bpm),
+        takeSteps(mainTake, bpm),
+      );
+      if (detected > 0 && detected !== beats) {
+        console.log(
+          `  Metrum: ${beats}/4 -> ${detected}/4 (wykryte z długości loopu; nadpisz przez --beats-per-bar)`,
+        );
+        beats = detected;
+      }
+    }
+  }
 
   const sliced = options.slice ? sliceSections(sections, { bpm, beatsPerBar: beats }) : sections;
 
@@ -1654,6 +1727,7 @@ export {
   rhythmRecipe,
   safeName,
   sliceSections,
+  detectBeatsPerBar,
   writeStereoWav,
 };
 

@@ -449,6 +449,11 @@ Metrum też jest brane z tabeli: `6/8 March` (nr 27) idzie jako 3 ćwierćnuty n
 (12 kroków, jak w instrukcji), `5/4` (nr 52) jako 5, walce (nr 61–64) jako 3.
 Wymuszenie: `--beats-per-bar`.
 
+**Metrum jest też automatycznie wykrywane z loopu nagrania.** Gdy cięcie jest włączone, skrypt
+sam wyprowadza metrum (3/4, 4/4, 5/4 — zbiór konfigurowalny w CX 5) na podstawie tego, jak dobrze
+pattern rozkłada się na powtarzające się całe takty, i loguje nadpisanie, jeśli różni się od tabeli.
+`--beats-per-bar` nadal ma pierwszeństwo przed tabelą i wykrywaniem.
+
 Uwagi:
 
 - Tempa w tabeli pochodzą z dodatku do instrukcji. Jeśli Twoja sztuka ma inny soft, zweryfikuj
