@@ -365,7 +365,6 @@ class AudioRecorder {
    * may have wired differently from the default 5/6.
    */
   async calibrateLr(ms = 600) {
-    const chunks = [];
     const stream = new AudioIO({
       inOptions: {
         channelCount: AUDIO_CHANNELS,
@@ -375,27 +374,34 @@ class AudioRecorder {
         closeOnError: false,
       },
     });
-    stream.on('data', (buf) => chunks.push(buf));
-    // total energy per channel over the window
     const energy = new Array(AUDIO_CHANNELS).fill(0);
-    let collected = 0;
+    let frames = 0;
     const record = await new Promise((resolve) => {
       stream.on('data', (buf) => {
-        collected++;
-        for (const chunk of chunks) {
-          const frames = chunk.length / (AUDIO_CHANNELS * 2);
-          for (let f = 0; f < frames; f++) {
-            for (let c = 0; c < AUDIO_CHANNELS; c++) {
-              const v = chunk.readInt16LE((f * AUDIO_CHANNELS + c) * 2);
-              energy[c] += v * v;
-            }
+        const f = buf.length / (AUDIO_CHANNELS * 2);
+        frames += f;
+        for (let fi = 0; fi < f; fi += 1) {
+          for (let c = 0; c < AUDIO_CHANNELS; c += 1) {
+            const v = buf.readInt16LE((fi * AUDIO_CHANNELS + c) * 2);
+            energy[c] += v * v;
           }
         }
       });
       stream.start();
       setTimeout(() => { stream.quit(); resolve(); }, ms);
     });
-    const ranked = energy.map((e, c) => ({ c, e })).sort((a, b) => b.e - a.e);
+    // Mean RMS amplitude per channel over the window; only trust auto-selection when a
+    // channel clearly carries a signal (well above the idle input strip's noise floor).
+    // If everything is near-silent the drums weren't playing during calibration, so fall
+    // back to the documented default wiring (Focusrite 5/6) instead of locking onto the
+    // channel with the most idle noise.
+    const rms = energy.map((e) => Math.sqrt(e / Math.max(1, frames)));
+    const peak = Math.max(...rms);
+    if (peak < 100) {
+      console.log(`  Auto-wybór kanałów audio: brak wyraźnego sygnału — używam domyślnych (${AUDIO_DEFAULT_LR.map((c) => c + 1).join(', ')})`);
+      return [...AUDIO_DEFAULT_LR];
+    }
+    const ranked = rms.map((e, c) => ({ c, e })).sort((a, b) => b.e - a.e);
     const top = ranked.slice(0, 2).map((r) => r.c);
     console.log(`  Auto-wybór kanałów audio: ${top.map((c) => c + 1).join(', ')} (najgłośniejsze wejścia)`);
     return top;
